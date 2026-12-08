@@ -63,8 +63,10 @@ export function buildReport(input: ReportInput): Report {
     r.deployCredits = r.deploys * CREDITS.productionDeploy;
     r.bandwidthCredits = bandwidthCredits(r.bandwidthBytes);
     r.credits = r.deployCredits + r.bandwidthCredits;
-    r.share = balance.used > 0 ? r.credits / balance.used : 0;
   }
+  // Netlify's balance can lag a fresh deploy by minutes; never show shares over 100%.
+  const shareBase = Math.max(balance.used, [...rows.values()].reduce((s, r) => s + r.credits, 0));
+  for (const r of rows.values()) r.share = shareBase > 0 ? r.credits / shareBase : 0;
   const projects = [...rows.values()].filter((r) => r.credits > 0).sort((a, b) => b.credits - a.credits);
 
   // What is left after measured per-project meters, broken down by the team-level meters.
