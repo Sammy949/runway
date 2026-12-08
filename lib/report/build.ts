@@ -1,0 +1,143 @@
+// Turns stored daily data into the morning report. Pure: same input, same report.
+// Real teams (from the database) and the sample team (lib/report/demo.ts) both go through here.
+
+import { CREDITS, bandwidthCredits, type Meter } from "../domain/credits.ts";
+import { forecast, type Forecast } from "../domain/forecast.ts";
+import type { Anomaly } from "../domain/anomalies.ts";
+
+export type ReportInput = {
+  team: { name: string; plan: string | null; sample: boolean };
+  now: number;
+  balance: { used: number; available: number; total: number };
+  period: { start: string; end: string }; // ISO
+  operationalMode: boolean;
+  teamDaily: { date: string; total: number; byMeter: Partial<Record<Meter, number>>; live: boolean }[];
+  projects: { id: string; name: string; url: string | null }[];
+  projectDaily: { projectId: string; date: string; deploys: number; bandwidthBytes: number }[];
+  anomalies: Anomaly[];
+  lastSnapshotAt: string | null;
+};
+
+export type ProjectRow = {
+  id: string; name: string; url: string | null;
+  credits: number; share: number; deploys: number; deployCredits: number; bandwidthBytes: number; bandwidthCredits: number;
+};
+
+export type Report = {
+  team: ReportInput["team"];
+  asOf: string;
+  lastSnapshotAt: string | null;
+  balance: ReportInput["balance"];
+  period: ReportInput["period"];
+  operationalMode: boolean;
+  forecast: Forecast;
+  headline: string;
+  burn: { date: string; total: number; live: boolean }[]; // last 14 completed days + today
+  projects: ProjectRow[];
+  unattributed: { credits: number; byMeter: Partial<Record<Meter, number>>; notItemised: number }; // notItemised: usage Netlify hasn't split by meter yet (today so far)
+  anomalies: (Anomaly & { projectName: string | null; text: string })[];
+  unitCosts: typeof CREDITS;
+};
+
+const DAY = 86_400_000;
+
+export function buildReport(input: ReportInput): Report {
+  const { now, balance, period } = input;
+  const periodStart = Date.parse(period.start);
+  const inPeriod = (date: string) => Date.parse(`${date}T00:00:00Z`) + DAY > periodStart;
+  const daily = [...input.teamDaily].sort((a, b) => a.date.localeCompare(b.date));
+
+  const completed = daily.filter((d) => !d.live);
+  const f = forecast(completed.map((d) => ({ date: d.date, credits: d.total })), balance.available, now, period.end);
+
+  // Per project, current period.
+  const rows = new Map<string, ProjectRow>();
+  for (const p of input.projects) rows.set(p.id, { id: p.id, name: p.name, url: p.url, credits: 0, share: 0, deploys: 0, deployCredits: 0, bandwidthBytes: 0, bandwidthCredits: 0 });
+  for (const d of input.projectDaily) {
+    const r = rows.get(d.projectId);
+    if (!r || !inPeriod(d.date)) continue;
+    r.deploys += d.deploys;
+    r.bandwidthBytes += d.bandwidthBytes;
+  }
+  for (const r of rows.values()) {
+    r.deployCredits = r.deploys * CREDITS.productionDeploy;
+    r.bandwidthCredits = bandwidthCredits(r.bandwidthBytes);
+    r.credits = r.deployCredits + r.bandwidthCredits;
+    r.share = balance.used > 0 ? r.credits / balance.used : 0;
+  }
+  const projects = [...rows.values()].filter((r) => r.credits > 0).sort((a, b) => b.credits - a.credits);
+
+  // What is left after measured per-project meters, broken down by the team-level meters.
+  const periodMeters: Partial<Record<Meter, number>> = {};
+  for (const d of daily.filter((x) => inPeriod(x.date)))
+    for (const [m, v] of Object.entries(d.byMeter)) periodMeters[m as Meter] = (periodMeters[m as Meter] ?? 0) + (v ?? 0);
+  const attributedDeploys = projects.reduce((s, p) => s + p.deployCredits, 0);
+  const attributedBw = projects.reduce((s, p) => s + p.bandwidthCredits, 0);
+  const rest: Partial<Record<Meter, number>> = { ...periodMeters };
+  rest.deploys = Math.max(0, (rest.deploys ?? 0) - attributedDeploys);
+  rest.bandwidth = Math.max(0, (rest.bandwidth ?? 0) - attributedBw);
+  for (const k of Object.keys(rest) as Meter[]) if ((rest[k] ?? 0) < 0.005) delete rest[k];
+  const unattributedCredits = Math.max(0, balance.used - projects.reduce((s, p) => s + p.credits, 0));
+
+  const names = new Map(input.projects.map((p) => [p.id, p.name]));
+  const anomalies = input.anomalies
+    .map((a) => {
+      const projectName = a.projectId ? names.get(a.projectId) ?? null : null;
+      return { ...a, projectName, text: describe(a, projectName) };
+    })
+    .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "high" ? -1 : 1));
+
+  return {
+    team: input.team,
+    asOf: new Date(now).toISOString(),
+    lastSnapshotAt: input.lastSnapshotAt,
+    balance,
+    period,
+    operationalMode: input.operationalMode,
+    forecast: f,
+    headline: headline(f, input.operationalMode),
+    burn: daily.slice(-15).map((d) => ({ date: d.date, total: d.total, live: d.live })),
+    projects,
+    unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
+    anomalies,
+    unitCosts: CREDITS,
+  };
+}
+
+export const fmtDays = (d: number) => (d < 10 ? d.toFixed(1) : String(Math.round(d)));
+const fmtCredits = (c: number) => (c >= 100 ? String(Math.round(c)) : c >= 10 ? c.toFixed(1) : c.toFixed(2));
+const fmtBytes = (b: number) => (b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${Math.round(b / 2 ** 20)} MB`);
+const fmtInt = (n: number) => Math.round(n).toLocaleString("en-US");
+
+export function headline(f: Forecast, operationalMode: boolean): string {
+  if (operationalMode) return "Your team is out of credits. Deploys have stopped and sites are running on reserve.";
+  switch (f.kind) {
+    case "runs_out":
+      return f.daysLeft < 1
+        ? "Your team could run out of credits today. All team sites would pause."
+        : `Your team could run out of credits in ${fmtDays(f.daysLeft)} days. All team sites would pause.`;
+    case "resets_first":
+      return "Your credits reset before they run out at the current pace.";
+    case "no_burn":
+      return "No credits used recently. Nothing is at risk.";
+    case "no_data":
+      return "Not enough history yet to forecast. Check back after the first full day.";
+  }
+}
+
+export function describe(a: Anomaly, project: string | null): string {
+  const e = a.evidence as Record<string, number>;
+  const p = project ?? "One project";
+  switch (a.kind) {
+    case "bot_spike":
+      return `${p}'s requests jumped to ${fmtInt(e.requests)} yesterday, against a usual ${fmtInt(e.trailing_median)}. Check its logs for automated traffic.`;
+    case "traffic_spike":
+      return `${p} served ${fmtBytes(e.bandwidth_bytes)} yesterday, ${e.ratio}x its usual. Check for bots or an unexpectedly heavy file.`;
+    case "deploy_loop":
+      return `Production deploys are unusually high on ${p}: ${e.deploys_today} yesterday, costing ${e.credits_today} credits. Check your deploy workflow before more credits go.`;
+    case "burn_jump":
+      return `Your team used ${fmtCredits(e.credits)} credits yesterday, ${e.ratio}x a normal day.`;
+    case "ai_jump":
+      return `AI usage cost ${fmtCredits(e.ai_credits)} credits yesterday, ${e.ratio}x the usual.`;
+  }
+}

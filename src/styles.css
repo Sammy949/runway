@@ -1,0 +1,232 @@
+@font-face {
+  font-family: "Tanker";
+  src: url("/fonts/tanker-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --asphalt: #1c1a17;
+  --asphalt-raised: #25231f;
+  --asphalt-high: #302d28;
+  --edge: #3b3832;
+  --edge-strong: #57534b;
+  --paint: #efebe3;
+  --paint-dim: #b3ada2;
+  --paint-faint: #96918a;
+  --signal: #d4a24c;
+  --signal-ink: #1c1a17;
+  --danger: #d98a74;
+  --display: "Tanker", "Arial Narrow", Impact, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --gutter: clamp(20px, 4vw, 56px);
+  --radius: 10px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--asphalt); }
+body {
+  margin: 0;
+  display: flow-root;
+  isolation: isolate;
+  min-height: 100vh;
+  color: var(--paint);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+/* Asphalt grain, behind everything. */
+body::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.22;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6 0 0 0 0 .57 0 0 0 0 .52 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Dawn: one warm directional wash from the top edge, falling off well before content ends. */
+body::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 900px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(212, 162, 76, 0.075) 0%, rgba(212, 162, 76, 0.045) 20%, rgba(212, 162, 76, 0.022) 45%, rgba(212, 162, 76, 0.008) 70%, rgba(212, 162, 76, 0) 100%);
+}
+
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; border-radius: 4px; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--edge); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--edge-strong); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+}
+
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+
+/* Top bar: contained, sits on its own raised strip like a tower cab window. */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 18px auto 0;
+  padding: 10px 12px 10px 20px;
+  background: var(--asphalt-raised);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(239, 235, 227, 0.05);
+}
+.wordmark { font-family: var(--display); font-size: 26px; letter-spacing: 0.04em; text-decoration: none; line-height: 1; }
+.wordmark small { font-family: var(--body); font-size: 13px; letter-spacing: 0; color: var(--paint-dim); margin-left: 8px; }
+.bar .team { color: var(--paint-dim); font-size: 14px; margin-left: auto; text-align: right; }
+.bar .team strong { color: var(--paint); font-weight: 600; }
+.sample-flag { color: var(--signal); font-weight: 600; }
+
+/* Buttons: one solid style, one text style. Neither moves on hover. */
+.btn {
+  appearance: none;
+  border: 0;
+  font: 600 15px/1 var(--body);
+  padding: 14px 18px;
+  min-height: 44px;
+  border-radius: 8px;
+  background: var(--paint);
+  color: var(--asphalt);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transition: background-color 140ms ease;
+}
+.btn:hover { background: #fffaf0; }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.btn .go { transition: transform 160ms ease; }
+.btn:hover .go { transform: translate(2px, -2px); }
+.link-btn {
+  appearance: none; background: none; border: 0; padding: 10px 6px; min-height: 44px;
+  font: 500 14px var(--body); color: var(--paint-dim); cursor: pointer; text-decoration: none;
+  transition: color 140ms ease;
+}
+.link-btn:hover { color: var(--paint); }
+.link-btn.danger:hover { color: var(--danger); }
+
+/* ---------- Report ---------- */
+.fold { padding: clamp(28px, 5vw, 56px) 0 8px; }
+.verdict { display: grid; grid-template-columns: auto 1fr; gap: 12px clamp(24px, 4vw, 56px); align-items: end; }
+.days { font-family: var(--display); line-height: 0.82; letter-spacing: 0.01em; font-size: clamp(96px, 17vw, 220px); }
+.days .unit { font-size: 0.34em; margin-left: 0.18em; color: var(--paint-dim); letter-spacing: 0.03em; }
+.verdict h1 { font-size: clamp(22px, 2.6vw, 34px); line-height: 1.18; font-weight: 650; margin: 0 0 10px; max-width: 30ch; text-wrap: balance; }
+.verdict .when { color: var(--paint-dim); margin: 0; max-width: 46ch; }
+.verdict .when strong { color: var(--paint); font-weight: 600; }
+
+.runway-wrap { margin: clamp(28px, 4vw, 44px) 0 0; }
+.runway { display: block; width: 100%; height: auto; overflow: visible; }
+.runway text { font-family: var(--body); }
+.runway .sign-num { font-family: var(--display); }
+.runway-legend { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 14px 0 0; color: var(--paint-dim); font-size: 14px; }
+.runway-legend b { color: var(--paint); font-weight: 600; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .approach { animation: approach 1.6s cubic-bezier(.3, .7, .3, 1) 200ms both; }
+}
+@keyframes approach { from { transform: translateX(var(--from, 0px)); opacity: 0.2; } to { transform: translateX(0); opacity: 1; } }
+
+.grid2 { align-items: start; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); margin: clamp(36px, 5vw, 64px) 0 0; }
+.panel { background: var(--asphalt-raised); border-radius: 16px; padding: clamp(18px, 2.4vw, 28px); box-shadow: inset 0 1px 0 rgba(239, 235, 227, 0.045); }
+.panel > h2 { margin: 0 0 4px; font-size: 19px; font-weight: 650; }
+.panel > .sub { margin: 0 0 18px; color: var(--paint-dim); font-size: 14px; }
+
+/* Project table: one shared grid so every row lines up. */
+.ptable { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(64px, 0.7fr) minmax(0, 1.2fr); column-gap: 0; font-size: 15px; }
+.ptable .row { display: contents; }
+.ptable .row > * { padding: 12px 0; border-top: 1px solid rgba(239, 235, 227, 0.06); display: flex; align-items: center; min-width: 0; }
+.ptable .head > * { color: var(--paint-faint); font-size: 13px; border-top: 0; padding-top: 0; }
+.ptable .name { flex-direction: column; align-items: flex-start; justify-content: center; }
+.ptable .name a { text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ptable .name a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ptable .name small { color: var(--paint-dim); font-size: 13px; }
+.ptable .num { justify-content: flex-end; font-weight: 600; padding-right: 18px; }
+.ptable .name { padding-right: 12px; }
+.share { width: 100%; display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; color: var(--paint-dim); font-size: 13px; }
+.share .track { height: 8px; border-radius: 4px; background: var(--asphalt-high); overflow: hidden; }
+.share .fill { height: 100%; border-radius: 4px; background: var(--paint-dim); }
+.ptable .row:hover .fill { background: var(--paint); }
+.ptable .rest > * { color: var(--paint-dim); }
+.ptable .rest .name span { font-weight: 600; color: var(--paint-dim); }
+.ptable .rest .fill { background: repeating-linear-gradient(135deg, var(--edge-strong) 0 4px, transparent 4px 8px); }
+
+.events { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.events li { padding: 14px 0 14px 22px; position: relative; border-top: 1px solid rgba(239, 235, 227, 0.06); }
+.events li:first-child { border-top: 0; padding-top: 4px; }
+.events li::before { content: ""; position: absolute; left: 2px; top: 22px; width: 10px; height: 10px; transform: rotate(45deg); background: var(--paint-faint); border-radius: 2px; }
+.events li:first-child::before { top: 12px; }
+.events li.high::before { background: var(--signal); }
+.events .what { margin: 0; }
+.events .evidence { margin: 6px 0 0; color: var(--paint-dim); font-size: 13px; }
+.quiet { color: var(--paint-dim); margin: 0; }
+
+.burn { margin: clamp(36px, 5vw, 64px) 0 0; }
+.bars { display: block; width: 100%; height: auto; }
+
+.foot { margin: clamp(40px, 6vw, 72px) 0 40px; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); color: var(--paint-dim); font-size: 14px; }
+.foot h3 { color: var(--paint); font-size: 15px; margin: 0 0 8px; font-weight: 650; }
+.foot p { margin: 0 0 10px; max-width: 62ch; }
+.costs { display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; margin: 0; }
+.costs dt { color: var(--paint); }
+.costs dd { margin: 0; }
+.settings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--paint); }
+
+.state { min-height: 60vh; display: grid; place-content: center; text-align: center; gap: 14px; padding: 0 var(--gutter); }
+.state h1 { font-family: var(--display); font-size: clamp(40px, 7vw, 72px); font-weight: 400; letter-spacing: 0.02em; margin: 0; line-height: 1; }
+.state p { color: var(--paint-dim); margin: 0 auto; max-width: 44ch; }
+.state .err { color: var(--danger); }
+
+/* ---------- Landing ---------- */
+.land { padding-bottom: 48px; }
+.land-head { padding: clamp(36px, 7vh, 80px) 0 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px clamp(24px, 5vw, 72px); align-items: start; }
+.land-head h1 { grid-column: 1 / -1; }
+.land-head h1 { font-family: var(--display); font-weight: 400; font-size: clamp(52px, 7.6vw, 112px); line-height: 0.92; letter-spacing: 0.015em; margin: 0; max-width: 17ch; }
+.land-head .lede { color: var(--paint-dim); font-size: clamp(17px, 1.5vw, 20px); margin: 0; max-width: 40ch; }
+.land-head .lede strong { color: var(--paint); font-weight: 600; }
+.land-runway { padding: clamp(28px, 5vh, 56px) 0 0; }
+.land-runway figcaption { margin: 12px 0 0; color: var(--paint-faint); font-size: 13px; }
+.land-actions { display: grid; gap: 22px; align-content: end; justify-items: start; }
+.land-actions .connect { width: 100%; }
+.connect { display: grid; gap: 8px; max-width: 560px; }
+.connect label { font-weight: 600; font-size: 15px; }
+.connect .field { display: flex; gap: 8px; }
+.connect input {
+  flex: 1; min-width: 0; min-height: 44px; padding: 10px 14px; border-radius: 8px;
+  border: 1px solid var(--edge); background: var(--asphalt); color: var(--paint); font: 15px var(--body);
+}
+.connect input:focus-visible { outline: 2px solid var(--signal); outline-offset: 1px; border-color: transparent; }
+.connect .help { color: var(--paint-dim); font-size: 13px; margin: 0; }
+.connect .err { color: var(--danger); font-size: 14px; margin: 0; }
+.connect fieldset { border: 0; padding: 0; margin: 4px 0 0; display: grid; gap: 6px; }
+.connect fieldset label { font-weight: 400; display: flex; gap: 10px; align-items: center; min-height: 36px; }
+.btn.alt { background: var(--asphalt-high); color: var(--paint); }
+.btn.alt:hover { background: var(--edge); }
+
+@media (max-width: 860px) {
+  .grid2, .foot, .land-head, .land-actions { grid-template-columns: minmax(0, 1fr); }
+  .verdict { grid-template-columns: minmax(0, 1fr); }
+  .bar .team { font-size: 13px; }
+}
+@media (max-width: 520px) {
+  .bar { padding: 8px 8px 8px 14px; gap: 10px; }
+  .wordmark small { display: none; }
+  .ptable { grid-template-columns: minmax(0, 1fr) auto; }
+  .ptable .share-col { display: none !important; }
+  .connect .field { flex-direction: column; }
+  .land-head h1 { font-size: 11.4vw; }
+}
