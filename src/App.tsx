@@ -1,11 +1,31 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import type { Report } from "../lib/report/build.ts";
-import { BurnBars, Runway } from "./Runway.tsx";
-import { ago, bytes, credits, fmtDate, rate } from "./format.ts";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import netlifyLogo from "./assets/netlify/full.svg";
+import { Daily, Method, Overnight, Projects, TeamActions, Verdict } from "./report.tsx";
 
 function navigate(path: string) {
   history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
+}
+function onLink(e: MouseEvent<HTMLAnchorElement>) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  navigate(e.currentTarget.getAttribute("href")!);
+}
+function goConnect(e: MouseEvent<HTMLAnchorElement>) {
+  e.preventDefault();
+  navigate("/");
+  setTimeout(() => document.getElementById("connect")?.scrollIntoView({ block: "start" }), 50);
 }
 function usePath() {
   const [p, setP] = useState(location.pathname);
@@ -16,30 +36,47 @@ function usePath() {
   }, []);
   return p;
 }
-function onLink(e: React.MouseEvent<HTMLAnchorElement>) {
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-  e.preventDefault();
-  navigate(e.currentTarget.getAttribute("href")!);
-}
 
 export default function App() {
   const path = usePath();
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [path]);
-  if (path === "/sample") return <ReportPage sample />;
-  if (path === "/report") return <ReportPage sample={false} />;
-  return <Landing />;
+  return (
+    <TooltipProvider delayDuration={150}>
+      {path === "/sample" ? <ReportPage sample /> : path === "/report" ? <ReportPage sample={false} /> : <Landing />}
+      <Toaster position="bottom-center" />
+    </TooltipProvider>
+  );
 }
 
-function Bar({ children }: { children?: React.ReactNode }) {
+function Shell({ right, children }: { right?: ReactNode; children: ReactNode }) {
   return (
-    <header className="wrap">
-      <nav className="bar" aria-label="Main">
-        <a className="wordmark" href="/" onClick={onLink} aria-label="Runway for Netlify, home">RUNWAY<small>for Netlify</small></a>
-        {children}
-      </nav>
-    </header>
+    <div className="min-h-svh">
+      <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-sm">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <a href="/" onClick={onLink} className="flex items-center gap-2 font-semibold tracking-tight" aria-label="Runway for Netlify, home">
+            <Mark />
+            Runway
+            <Badge variant="outline" className="gap-1.5 py-0.5 font-normal text-muted-foreground">
+              for <img src={netlifyLogo} alt="Netlify" className="h-3 w-auto" />
+            </Badge>
+          </a>
+          <div className="ml-auto">{right}</div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">{children}</main>
+    </div>
+  );
+}
+
+/** Runway mark: a runway seen from the approach, with a centreline. */
+function Mark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+      <path d="M8 2.5h6l4.5 17h-15z" fill="var(--primary)" />
+      <path d="M11 5v2.6M11 10v2.6M11 15v2.6" stroke="var(--primary-foreground)" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -47,47 +84,47 @@ function Bar({ children }: { children?: React.ReactNode }) {
 
 function Landing() {
   const [sample, setSample] = useState<Report | null>(null);
-  const [sampleFailed, setSampleFailed] = useState(false);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
-    fetch("/api/report?sample=1").then((r) => (r.ok ? r.json() : Promise.reject())).then(setSample).catch(() => setSampleFailed(true));
+    fetch("/api/report?sample=1").then((r) => (r.ok ? r.json() : null)).then(setSample).catch(() => {});
     fetch("/api/me").then((r) => r.json()).then((m) => setConnected(Boolean(m.connected))).catch(() => {});
   }, []);
 
   return (
-    <>
-      <Bar />
-      <main className="wrap land">
-        <div className="land-head">
-          <h1>Know before your sites go down.</h1>
-          <p className="lede">
-            When a Netlify team runs out of credits, <strong>every site on it pauses</strong>. Runway shows when that will happen, which project is spending the credits, and what changed overnight.
+    <Shell right={connected ? <Button asChild size="sm"><a href="/report" onClick={onLink}>Your report</a></Button> : null}>
+      <section className="grid gap-6 pt-14 pb-10 sm:pt-20 lg:grid-cols-[1.15fr_1fr] lg:items-end lg:gap-16">
+        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Know before your sites go down.</h1>
+        <div className="space-y-5">
+          <p className="text-lg text-pretty text-muted-foreground">
+            When a Netlify team runs out of credits, every site on it pauses. Runway shows when that will happen, which project is spending the credits, and what changed overnight.
           </p>
-          <div className="land-actions">
-            <a className="btn" href="/sample" onClick={onLink}>View today's report <Go /></a>
-            {connected ? <a className="btn alt" href="/report" onClick={onLink}>Open your team's report</a> : <Connect />}
+          <div className="flex flex-wrap items-center gap-4">
+            <Button asChild size="lg" className="max-sm:h-11"><a href="/sample" onClick={onLink}>View today's report</a></Button>
+            {!connected && <a href="#connect" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:min-h-0">Connect your team</a>}
           </div>
         </div>
+      </section>
 
-        <figure className="land-runway" style={{ margin: 0 }}>
-          {sample ? <Runway report={sample} /> : <div style={{ height: 190 }} aria-hidden="true" />}
-          <figcaption>
-            {sample
-              ? `Sample team: ${credits(sample.balance.available)} of ${credits(sample.balance.total)} credits left, burning ${"burnPerDay" in sample.forecast ? rate(sample.forecast.burnPerDay) : "0"} a day.`
-              : sampleFailed ? "The sample couldn't load." : "Loading the sample team."}
-          </figcaption>
-        </figure>
+      <section aria-label="Sample report">
+        {sample ? <Verdict report={sample} /> : <Skeleton className="h-[420px] w-full rounded-xl" />}
+        <p className="mt-3 text-sm text-muted-foreground">A sample team, Acme Studio. Its numbers run through the same forecast as a real team's.</p>
+      </section>
 
-      </main>
-    </>
-  );
-}
-
-function Go() {
-  return (
-    <svg className="go" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-      <path d="M3 9 L9 3 M4.5 3 H9 V7.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+      {!connected && (
+        <section id="connect" className="mt-20 grid scroll-mt-20 gap-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
+          <div className="space-y-3">
+            <h2 className="text-2xl font-semibold tracking-tight">Connect your team</h2>
+            <p className="text-muted-foreground">Runway reads your team's usage once a day and keeps the history Netlify doesn't.</p>
+            <ul className="space-y-2 pt-2 text-sm text-muted-foreground">
+              <li><span className="font-medium text-foreground">Read-only.</span> Runway only sends read requests.</li>
+              <li><span className="font-medium text-foreground">Encrypted.</span> Your token is stored with AES-256.</li>
+              <li><span className="font-medium text-foreground">Yours to delete.</span> Disconnect removes everything.</li>
+            </ul>
+          </div>
+          <Connect />
+        </section>
+      )}
+    </Shell>
   );
 }
 
@@ -95,7 +132,7 @@ function Connect() {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [teams, setTeams] = useState<{ id: string; name: string; plan: string | null }[] | null>(null);
+  const [teams, setTeams] = useState<{ id: string; name: string }[] | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
 
   async function submit(e: FormEvent) {
@@ -120,35 +157,55 @@ function Connect() {
   }
 
   return (
-    <form className="connect" onSubmit={submit}>
-      <label htmlFor="token">Or connect your own team</label>
-      <div className="field">
-        <input id="token" type="password" autoComplete="off" spellCheck={false} placeholder="Netlify personal access token"
-          value={token} onChange={(e) => setToken(e.target.value)} required aria-describedby="token-help" />
-        <button className="btn alt" disabled={busy || token.trim().length === 0}>{busy ? "Checking…" : teams ? "Connect this team" : "Connect"}</button>
-      </div>
-      {teams && (
-        <fieldset>
-          <legend className="help">This token can see more than one team. Pick one:</legend>
-          {teams.map((t) => (
-            <label key={t.id}>
-              <input type="radio" name="team" value={t.id} checked={accountId === t.id} onChange={() => setAccountId(t.id)} />
-              {t.name}
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {error && <p className="err" role="alert">{error}</p>}
-      <p className="help" id="token-help">
-        Create one in Netlify under User settings, Applications. Runway only sends read requests. The token is stored encrypted and deleted when you disconnect.
-      </p>
-    </form>
+    <Card>
+      <CardContent>
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="token">Netlify personal access token</Label>
+            <Input id="token" className="max-sm:h-11" type="password" autoComplete="off" spellCheck={false} placeholder="nfp_…" value={token}
+              onChange={(e) => setToken(e.target.value)} aria-invalid={Boolean(error)} aria-describedby="token-help" />
+            <p id="token-help" className="text-xs text-muted-foreground">
+              Create one in Netlify under User settings, then Applications.{" "}
+              <a className="text-foreground underline underline-offset-4" href="https://app.netlify.com/user/applications#personal-access-tokens" target="_blank" rel="noreferrer">Open it</a>
+            </p>
+          </div>
+          {teams && (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-sm font-medium">This token sees more than one team</legend>
+              {teams.map((t) => (
+                <label key={t.id} className="flex min-h-9 items-center gap-3 rounded-md border px-3 text-sm has-[:checked]:border-primary">
+                  <input type="radio" name="team" className="accent-[var(--primary)]" checked={accountId === t.id} onChange={() => setAccountId(t.id)} />
+                  {t.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <Button type="submit" disabled={busy || token.trim().length === 0} className="w-full max-sm:h-11 sm:w-auto sm:justify-self-start">
+            {busy && <Loader2 className="animate-spin" />} {busy ? "Checking token" : teams ? "Connect this team" : "Connect"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 
 /* ---------------- Report ---------------- */
 
-type Status = { connected: boolean; team?: { snapshot_status: string; snapshot_error: string | null } };
+type Me = { connected: boolean; team?: { snapshot_status: string; snapshot_error: string | null } };
+const me = (): Promise<Me> => fetch("/api/me").then((r) => r.json()).catch(() => ({ connected: true }));
+
+function waitForSnapshot(): Promise<Me> {
+  return new Promise((resolve) => {
+    const t = setInterval(async () => {
+      const m = await me();
+      if (!m.connected || m.team?.snapshot_status === "ok" || m.team?.snapshot_status === "error") {
+        clearInterval(t);
+        resolve(m);
+      }
+    }, 3000);
+  });
+}
 
 function ReportPage({ sample }: { sample: boolean }) {
   const [report, setReport] = useState<Report | null>(null);
@@ -173,258 +230,97 @@ function ReportPage({ sample }: { sample: boolean }) {
     load();
   }, [load]);
 
-  // While the first snapshot runs, poll its status.
   useEffect(() => {
     if (state !== "pending") return;
-    const t = setInterval(async () => {
-      const m: Status = await fetch("/api/me").then((r) => r.json()).catch(() => ({ connected: true }));
-      if (!m.connected) return setState("signedout");
-      if (m.team?.snapshot_status === "ok") load();
-      if (m.team?.snapshot_status === "error") {
+    let live = true;
+    waitForSnapshot().then((m) => {
+      if (!live) return;
+      if (!m.connected) setState("signedout");
+      else if (m.team?.snapshot_status === "error") {
         setMsg(m.team.snapshot_error);
         setState("error");
-      }
-    }, 3000);
-    return () => clearInterval(t);
+      } else load();
+    });
+    return () => {
+      live = false;
+    };
   }, [state, load]);
 
-  if (state === "signedout") {
-    return (
-      <>
-        <Bar />
-        <main className="state">
-          <h1>NOT CONNECTED</h1>
-          <p>Connect a Netlify team to see its report, or look at the sample first.</p>
-          <p><a className="btn" href="/" onClick={onLink}>Connect a team</a></p>
-        </main>
-      </>
-    );
-  }
-  if (state !== "ready" || !report) {
-    return (
-      <>
-        <Bar />
-        <main className="state" aria-live="polite">
-          {state === "error" ? (
-            <>
-              <h1>NO REPORT</h1>
-              <p className="err">{msg ?? "The report couldn't load."}</p>
-              <p><button className="btn" onClick={() => { setMsg(null); setState("loading"); load(); }}>Try again</button></p>
-            </>
-          ) : state === "pending" ? (
-            <>
-              <h1>TAXIING</h1>
-              <p>Reading the last 90 days of usage from Netlify. This takes about a minute the first time.</p>
-            </>
-          ) : (
-            <p>Loading the report.</p>
-          )}
-        </main>
-      </>
-    );
-  }
-  return <ReportView report={report} onRefreshed={load} />;
-}
-
-function ReportView({ report, onRefreshed }: { report: Report; onRefreshed: () => void }) {
-  const f = report.forecast;
-  const sample = report.team.sample;
-  const pace = "burnPerDay" in f ? f.burnPerDay : 0;
-
-  return (
-    <>
-      <Bar>
-        <p className="team">
-          <strong>{report.team.name}</strong>
-          {sample ? <> · <span className="sample-flag">sample data</span></> : <> · updated {ago(report.lastSnapshotAt)}</>}
-        </p>
-      </Bar>
-      <main className="wrap">
-        <section className="fold" aria-labelledby="verdict">
-          <div className="verdict">
-            <div className="days" aria-hidden="true">
-              {f.kind === "runs_out" ? (
-                <>{f.daysLeft < 10 ? f.daysLeft.toFixed(1) : Math.round(f.daysLeft)}<span className="unit">DAYS</span></>
-              ) : f.kind === "no_data" ? "SOON" : "CLEAR"}
-            </div>
-            <div>
-              <h1 id="verdict">{report.headline}</h1>
-              <p className="when">
-                {f.kind === "runs_out" ? (
-                  <>At <strong>{rate(pace)} credits a day</strong>, sites pause around <strong>{fmtDate(f.pauseAt, true)}</strong>. <strong>{credits(report.balance.available)}</strong> of {credits(report.balance.total)} credits left.</>
-                ) : (
-                  <><strong>{credits(report.balance.available)}</strong> of {credits(report.balance.total)} credits left{f.kind !== "no_data" && <>, using about <strong>{rate(pace)} a day</strong></>}. Credits reset <strong>{fmtDate(report.period.end)}</strong>.</>
-                )}
-              </p>
-            </div>
-          </div>
-          <Runway report={report} />
-        </section>
-
-        <div className="grid2">
-          <Projects report={report} />
-          <Overnight report={report} />
-        </div>
-
-        <section className="burn panel" aria-labelledby="burn-h">
-          <h2 id="burn-h" style={{ margin: "0 0 4px", fontSize: 19 }}>Daily credits</h2>
-          <p className="sub" style={{ margin: "0 0 18px", color: "var(--paint-dim)", fontSize: 14 }}>
-            The forecast weights recent days more. The plain 7-day average is {"meanPerDay" in f ? rate(f.meanPerDay) : "0"} a day.
-          </p>
-          <BurnBars report={report} />
-        </section>
-
-        <Foot report={report} onRefreshed={onRefreshed} />
-      </main>
-    </>
-  );
-}
-
-function Projects({ report }: { report: Report }) {
-  const total = report.balance.used;
-  const rest = report.unattributed;
-  const restParts = [
-    ...Object.entries(rest.byMeter).map(([k, v]) => `${k} ${credits(v ?? 0)}`),
-    ...(rest.notItemised >= 0.01 ? [`today so far ${credits(rest.notItemised)}, not itemised yet`] : []),
-  ].join(", ");
-  return (
-    <section className="panel" aria-labelledby="proj-h">
-      <h2 id="proj-h">Where the credits went</h2>
-      <p className="sub">{credits(total)} credits used since {fmtDate(report.period.start)}</p>
-      {report.projects.length === 0 && rest.credits < 0.01 ? (
-        <p className="quiet">No credits used this period yet.</p>
-      ) : (
-        <div className="ptable" role="table" aria-label="Credits by project">
-          <div className="row head" role="row">
-            <span role="columnheader">Project</span><span role="columnheader" className="num">Credits</span><span role="columnheader" className="share-col">Share</span>
-          </div>
-          {report.projects.slice(0, 8).map((p) => (
-            <div className="row" role="row" key={p.id}>
-              <span className="name" role="cell">
-                {p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.name}</a> : <span>{p.name}</span>}
-                <small>{[p.deploys ? `${p.deploys} deploy${p.deploys === 1 ? "" : "s"}` : null, p.bandwidthBytes ? bytes(p.bandwidthBytes) : null].filter(Boolean).join(", ")}</small>
-              </span>
-              <span className="num" role="cell">{credits(p.credits)}</span>
-              <span role="cell" className="share-col"><Share v={p.share} /></span>
-            </div>
-          ))}
-          {rest.credits >= 0.01 && (
-            <div className="row rest" role="row">
-              <span className="name" role="cell"><span>Team-wide</span><small>{restParts || "not split by project"}</small></span>
-              <span className="num" role="cell">{credits(rest.credits)}</span>
-              <span role="cell" className="share-col"><Share v={total > 0 ? rest.credits / total : 0} /></span>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function Share({ v }: { v: number }) {
-  const pct = Math.round(v * 100);
-  return (
-    <span className="share">
-      <span className="track"><span className="fill" style={{ width: `${Math.min(100, Math.max(v > 0 ? 2 : 0, v * 100))}%`, display: "block" }} /></span>
-      <span>{pct < 1 && v > 0 ? "<1%" : `${pct}%`}</span>
-    </span>
-  );
-}
-
-const EVIDENCE_LABEL: Record<string, (v: number) => string> = {
-  requests: (v) => `${Math.round(v).toLocaleString("en-US")} requests`,
-  trailing_median: (v) => `usual ${v >= 1000 ? Math.round(v).toLocaleString("en-US") : v}`,
-  ratio: (v) => `${v}x`,
-  bandwidth_bytes: (v) => bytes(v),
-  trailing_median_bytes: (v) => `usual ${bytes(v)}`,
-  credits: (v) => `${v} credits`,
-  ai_credits: (v) => `${v} AI credits`,
-  deploys_today: (v) => `${v} deploys`,
-  max_in_60_min: (v) => `${v} within an hour`,
-  credits_today: (v) => `${v} credits`,
-};
-
-function Overnight({ report }: { report: Report }) {
-  return (
-    <section className="panel" aria-labelledby="night-h">
-      <h2 id="night-h">Overnight</h2>
-      <p className="sub">Unusual activity yesterday, judged against the week before</p>
-      {report.anomalies.length === 0 ? (
-        <p className="quiet">Nothing unusual. Usage looked like a normal day.</p>
-      ) : (
-        <ul className="events">
-          {report.anomalies.map((a) => (
-            <li key={`${a.kind}-${a.projectId ?? "team"}`} className={a.severity}>
-              <p className="what">{a.text}</p>
-              <p className="evidence">
-                {Object.entries(a.evidence).filter(([k]) => EVIDENCE_LABEL[k]).map(([k, v]) => EVIDENCE_LABEL[k](Number(v))).join(", ")}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function Foot({ report, onRefreshed }: { report: Report; onRefreshed: () => void }) {
-  const [confirming, setConfirming] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const u = report.unitCosts;
-
   async function refresh() {
-    setNote("Asking Netlify for fresh numbers…");
     const r = await fetch("/api/refresh", { method: "POST" }).catch(() => null);
     const body = r ? await r.json().catch(() => ({})) : {};
-    if (!r) return setNote("Couldn't reach Runway.");
-    if (!r.ok) return setNote(body.error ?? "Refresh failed.");
-    const poll = setInterval(async () => {
-      const m: Status = await fetch("/api/me").then((x) => x.json()).catch(() => ({ connected: true }));
-      if (m.team?.snapshot_status === "ok") { clearInterval(poll); setNote("Updated."); onRefreshed(); }
-      if (m.team?.snapshot_status === "error") { clearInterval(poll); setNote(m.team.snapshot_error ?? "Refresh failed."); }
-    }, 3000);
+    if (!r?.ok) {
+      toast(body.error ?? "Refresh failed.");
+      return;
+    }
+    const m = await waitForSnapshot();
+    if (m.team?.snapshot_status === "ok") {
+      await load();
+      toast("Updated with fresh numbers from Netlify.");
+    } else toast(m.team?.snapshot_error ?? "Refresh failed.");
   }
   async function disconnect() {
     const r = await fetch("/api/disconnect", { method: "POST" }).catch(() => null);
-    if (r?.ok) navigate("/");
-    else setNote("Couldn't disconnect. Try again.");
+    if (r?.ok) {
+      toast("Disconnected. Runway deleted this team's data.");
+      navigate("/");
+    } else toast("Couldn't disconnect. Try again.");
+  }
+
+  if (state !== "ready" || !report) {
+    return (
+      <Shell>
+        <div className="grid min-h-[60vh] place-items-center" aria-live="polite">
+          {state === "loading" ? (
+            <div className="w-full space-y-4 pt-8">
+              <Skeleton className="h-[420px] rounded-xl" />
+              <div className="grid gap-4 lg:grid-cols-2"><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>
+            </div>
+          ) : (
+            <Card className="w-full max-w-md text-center">
+              <CardHeader>
+                <CardTitle>{state === "pending" ? "Reading your usage" : state === "signedout" ? "No team connected" : "The report didn't load"}</CardTitle>
+                <CardDescription>
+                  {state === "pending" ? "Runway is pulling the last 90 days from Netlify. This takes under a minute the first time."
+                    : state === "signedout" ? "Connect a Netlify team to see its report, or look at the sample first."
+                    : msg ?? "Something went wrong reading the report."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex justify-center gap-2">
+                {state === "pending" && <Loader2 className="size-5 animate-spin text-muted-foreground" />}
+                {state === "signedout" && (
+                  <>
+                    <Button asChild><a href="/#connect" onClick={goConnect}>Connect a team</a></Button>
+                    <Button asChild variant="ghost"><a href="/sample" onClick={onLink}>See the sample</a></Button>
+                  </>
+                )}
+                {state === "error" && <Button onClick={() => { setMsg(null); setState("loading"); load(); }}>Try again</Button>}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </Shell>
+    );
   }
 
   return (
-    <footer className="foot">
-      <div>
-        <h3>How this is calculated</h3>
-        <p>Every number comes from Netlify's own usage data, read once a day. The forecast and the overnight checks are plain arithmetic, the same every time.</p>
-        <p>Project figures cover production deploys and bandwidth, which Netlify reports per site. Requests, compute and AI are only reported for the whole team, so they appear as team-wide.</p>
-        {report.team.sample ? (
-          <p><strong style={{ color: "var(--paint)" }}>This is sample data for a made-up team.</strong>{" "}
-            <a href="/" onClick={onLink}>Connect your own team</a> to see real numbers.</p>
-        ) : (
-          <div className="settings">
-            <button className="link-btn" onClick={refresh}>Refresh now</button>
-            {confirming ? (
-              <span className="confirm" role="group" aria-label="Confirm disconnect">
-                Delete everything Runway stored for this team?
-                <button className="link-btn danger" onClick={disconnect}>Delete and disconnect</button>
-                <button className="link-btn" onClick={() => setConfirming(false)}>Keep it</button>
-              </span>
-            ) : (
-              <button className="link-btn danger" onClick={() => setConfirming(true)}>Disconnect and delete my data</button>
-            )}
-            {note && <span role="status">{note}</span>}
-          </div>
-        )}
+    <Shell right={<TeamActions report={report} onRefresh={refresh} onDisconnect={disconnect} />}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-8 pb-4">
+        <h2 className="text-sm font-medium">
+          {report.team.name}
+          {report.team.plan && <span className="ml-2 font-normal text-muted-foreground">{report.team.plan} plan</span>}
+        </h2>
+        {report.team.sample && <a href="/#connect" onClick={goConnect} className="text-sm font-medium text-primary hover:underline">Connect your own team</a>}
       </div>
-      <div>
-        <h3>Credit costs</h3>
-        <dl className="costs">
-          <dt>Production deploy</dt><dd>{u.productionDeploy} credits. Previews, branch deploys and failed deploys cost nothing.</dd>
-          <dt>Bandwidth</dt><dd>{u.perGiB} per GB</dd>
-          <dt>Requests</dt><dd>{u.per10kRequests} per 10,000</dd>
-          <dt>Compute</dt><dd>{u.perGBHour} per GB-hour</dd>
-          <dt>AI inference</dt><dd>{u.perAiDollar} per $1</dd>
-        </dl>
+      <div className="space-y-4">
+        <Verdict report={report} />
+        <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-start">
+          <Projects report={report} />
+          <Overnight report={report} />
+        </div>
+        <Daily report={report} />
       </div>
-    </footer>
+      <div className="mt-12 border-t pt-8"><Method report={report} /></div>
+    </Shell>
   );
 }
