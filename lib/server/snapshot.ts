@@ -6,6 +6,8 @@ import { bandwidthCredits, byMeter, deployCredits, isBillableDeploy } from "../d
 import { aiJump, bandwidthSpike, burnJump, deployLoop, requestSpike, RULES, type Anomaly } from "../domain/anomalies.ts";
 import { decryptToken } from "./crypto.ts";
 import { json, pool, type Sql } from "./db.ts";
+import { loadReport } from "../report/load.ts";
+import { refreshTeamSummary } from "./summaries.ts";
 
 const DAY = 86_400_000;
 const BACKFILL_DAYS = 90;
@@ -181,6 +183,8 @@ export async function runSnapshot(sql: Sql, teamId: number, client?: Client): Pr
     }
 
     await sql`UPDATE teams SET snapshot_status = 'ok', last_snapshot_at = now(), project_data_through = ${yesterday}::date WHERE id = ${teamId}`;
+    const report = await loadReport(sql, teamId);
+    if (report) await refreshTeamSummary(sql, teamId, report);
     return { days: toFetch.length - 1, projects: sites.length, anomalies: found.length, requestErrors, ms: Date.now() - t0 };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -84,6 +84,7 @@ export function Verdict({ report }: { report: Report }) {
             <p className="text-6xl font-semibold tracking-tight sm:text-7xl">{fmtDate(report.period.end)}</p>
           )}
           <h1 className="mt-4 max-w-xl text-lg font-medium text-balance">{report.headline}</h1>
+          {report.summary && <Note summary={report.summary} />}
         </div>
         <dl className="grid grid-cols-3 gap-4 text-sm sm:gap-6 lg:min-w-[420px]">
           <Stat label="Credits left" value={credits(report.balance.available)} sub={`of ${credits(report.balance.total)}`} />
@@ -117,6 +118,23 @@ export function Verdict({ report }: { report: Report }) {
         </ChartContainer>
       </div>
     </Card>
+  );
+}
+
+const MODEL_NAMES: Record<string, string> = { "claude-haiku-5-5": "Claude Haiku 5.5", "gpt-6-luna": "GPT-6 Luna", fixture: "offline fixture" };
+
+function Note({ summary }: { summary: NonNullable<Report["summary"]> }) {
+  const ai = summary.source === "ai";
+  const model = summary.model ? MODEL_NAMES[summary.model] ?? summary.model : null;
+  return (
+    <div className="mt-4 max-w-xl border-l-2 border-primary/30 pl-4">
+      <p className="text-sm leading-relaxed text-pretty">{summary.text}</p>
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        {summary.model === "fixture" ? "Offline fixture text for local development. No AI was called."
+          : ai ? <>Written by {model} through Netlify AI Gateway. Runway checked every number in it against the data.</>
+          : "Written from Runway's template."}
+      </p>
+    </div>
   );
 }
 

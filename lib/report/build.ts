@@ -37,6 +37,8 @@ export type Report = {
   unattributed: { credits: number; byMeter: Partial<Record<Meter, number>>; notItemised: number }; // notItemised: usage Netlify hasn't split by meter yet (today so far)
   anomalies: (Anomaly & { projectName: string | null; text: string })[];
   unitCosts: typeof CREDITS;
+  /** Morning note. Filled by the server after buildReport (stored AI text, or the template). */
+  summary: { text: string; source: "ai" | "template"; model: string | null } | null;
 };
 
 const DAY = 86_400_000;
@@ -103,6 +105,7 @@ export function buildReport(input: ReportInput): Report {
     unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
     anomalies,
     unitCosts: CREDITS,
+    summary: null,
   };
 }
 
