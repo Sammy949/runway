@@ -11,21 +11,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import netlifyLogo from "./assets/netlify/full.svg";
+import { ConnectPage } from "./connect.tsx";
 import { Daily, Method, Overnight, Projects, TeamActions, Verdict } from "./report.tsx";
 
-function navigate(path: string) {
+export function navigate(path: string) {
   history.pushState(null, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
-function onLink(e: MouseEvent<HTMLAnchorElement>) {
+export function onLink(e: MouseEvent<HTMLAnchorElement>) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
   e.preventDefault();
   navigate(e.currentTarget.getAttribute("href")!);
-}
-function goConnect(e: MouseEvent<HTMLAnchorElement>) {
-  e.preventDefault();
-  navigate("/");
-  setTimeout(() => document.getElementById("connect")?.scrollIntoView({ block: "start" }), 50);
 }
 function usePath() {
   const [p, setP] = useState(location.pathname);
@@ -44,13 +40,13 @@ export default function App() {
   }, [path]);
   return (
     <TooltipProvider delayDuration={150}>
-      {path === "/sample" ? <ReportPage sample /> : path === "/report" ? <ReportPage sample={false} /> : <Landing />}
+      {path === "/connect" ? <ConnectPage /> : path === "/sample" ? <ReportPage sample /> : path === "/report" ? <ReportPage sample={false} /> : <Landing />}
       <Toaster position="bottom-center" />
     </TooltipProvider>
   );
 }
 
-function Shell({ right, children }: { right?: ReactNode; children: ReactNode }) {
+export function Shell({ right, children }: { right?: ReactNode; children: ReactNode }) {
   return (
     <div className="min-h-svh">
       <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-sm">
@@ -82,53 +78,82 @@ function Mark() {
 
 /* ---------------- Landing ---------------- */
 
-function Landing() {
-  const [sample, setSample] = useState<Report | null>(null);
+export function useConnected() {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
-    fetch("/api/report?sample=1").then((r) => (r.ok ? r.json() : null)).then(setSample).catch(() => {});
     fetch("/api/me").then((r) => r.json()).then((m) => setConnected(Boolean(m.connected))).catch(() => {});
   }, []);
+  return connected;
+}
+
+export function Footer() {
+  return (
+    <footer className="mt-24 flex flex-wrap items-center justify-between gap-3 border-t pt-6 text-sm text-muted-foreground">
+      <p>An independent tool. Not made by or affiliated with Netlify.</p>
+      <nav className="flex gap-5">
+        <a href="/sample" onClick={onLink} className="hover:text-foreground">Sample report</a>
+        <a href="/connect" onClick={onLink} className="hover:text-foreground">How connecting works</a>
+      </nav>
+    </footer>
+  );
+}
+
+function Landing() {
+  const [sample, setSample] = useState<Report | null>(null);
+  const connected = useConnected();
+  useEffect(() => {
+    fetch("/api/report?sample=1").then((r) => (r.ok ? r.json() : null)).then(setSample).catch(() => {});
+  }, []);
+  const primary = connected
+    ? <Button asChild size="lg" className="max-sm:h-11"><a href="/report" onClick={onLink}>Open your report</a></Button>
+    : <Button asChild size="lg" className="max-sm:h-11"><a href="/connect" onClick={onLink}>Connect your team</a></Button>;
 
   return (
-    <Shell right={connected ? <Button asChild size="sm"><a href="/report" onClick={onLink}>Your report</a></Button> : null}>
-      <section className="grid gap-6 pt-14 pb-10 sm:pt-20 lg:grid-cols-[1.15fr_1fr] lg:items-end lg:gap-16">
-        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Know before your sites go down.</h1>
-        <div className="space-y-5">
-          <p className="text-lg text-pretty text-muted-foreground">
-            When a Netlify team runs out of credits, every site on it pauses. Runway shows when that will happen, which project is spending the credits, and what changed overnight.
-          </p>
-          <div className="flex flex-wrap items-center gap-4">
-            <Button asChild size="lg" className="max-sm:h-11"><a href="/sample" onClick={onLink}>View today's report</a></Button>
-            {!connected && <a href="#connect" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:min-h-0">Connect your team</a>}
+    <Shell right={connected ? <Button asChild size="sm" variant="ghost"><a href="/report" onClick={onLink}>Your report</a></Button> : <Button asChild size="sm" variant="ghost"><a href="/connect" onClick={onLink}>Connect</a></Button>}>
+      <section className="max-w-3xl pt-14 pb-10 sm:pt-20">
+        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Know before your sites go down.</h1>
+        <p className="mt-4 max-w-2xl text-lg text-pretty text-muted-foreground">
+          When a Netlify team runs out of credits, every site on it pauses. Runway forecasts the day it happens, shows which project is spending, and flags what changed overnight.
+        </p>
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          {primary}
+          <a href="/sample" onClick={onLink} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:min-h-0">Open the full sample report</a>
+        </div>
+      </section>
+
+      <section aria-label="Sample report" className="space-y-4">
+        <p className="text-sm text-muted-foreground">This morning's report for a sample team, Acme Studio:</p>
+        {sample ? <Verdict report={sample} /> : <Skeleton className="h-[470px] w-full rounded-xl sm:h-[420px]" />}
+        <div>
+          <div className="relative max-h-[340px] overflow-hidden">
+            <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-start">
+              {sample ? <><Projects report={sample} /><Overnight report={sample} /></> : <><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></>}
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-b from-transparent to-background" aria-hidden="true" />
+          </div>
+          <div className="mt-2 flex justify-center">
+            <Button asChild variant="outline" className="max-sm:h-11"><a href="/sample" onClick={onLink}>See the whole report</a></Button>
           </div>
         </div>
       </section>
 
-      <section aria-label="Sample report">
-        {sample ? <Verdict report={sample} /> : <Skeleton className="h-[420px] w-full rounded-xl" />}
-        <p className="mt-3 text-sm text-muted-foreground">A sample team, Acme Studio. Its numbers run through the same forecast as a real team's.</p>
-      </section>
-
       {!connected && (
-        <section id="connect" className="mt-20 grid scroll-mt-20 gap-8 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
-          <div className="space-y-3">
-            <h2 className="text-2xl font-semibold tracking-tight">Connect your team</h2>
-            <p className="text-muted-foreground">Runway reads your team's usage once a day and keeps the history Netlify doesn't.</p>
-            <ul className="space-y-2 pt-2 text-sm text-muted-foreground">
-              <li><span className="font-medium text-foreground">Read-only.</span> Runway only sends read requests.</li>
-              <li><span className="font-medium text-foreground">Encrypted.</span> Your token is stored with AES-256.</li>
-              <li><span className="font-medium text-foreground">Yours to delete.</span> Disconnect removes everything.</li>
-            </ul>
+        <section className="mt-24 grid gap-6 rounded-xl border bg-card p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+          <div className="space-y-2">
+            <h2 className="text-xl font-semibold tracking-tight">See your own team's runway</h2>
+            <p className="max-w-2xl text-pretty text-muted-foreground">
+              Connecting takes about two minutes. The next page explains exactly what Runway reads, how the token is stored, and how to remove it.
+            </p>
           </div>
-          <Connect />
+          <Button asChild size="lg" className="max-sm:h-11"><a href="/connect" onClick={onLink}>Connect your team</a></Button>
         </section>
       )}
+      <Footer />
     </Shell>
   );
 }
 
-function Connect() {
+export function Connect({ bare = false }: { bare?: boolean } = {}) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,18 +181,13 @@ function Connect() {
     }
   }
 
-  return (
-    <Card>
-      <CardContent>
+  const form = (
         <form onSubmit={submit} className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="token">Netlify personal access token</Label>
             <Input id="token" className="max-sm:h-11" type="password" autoComplete="off" spellCheck={false} placeholder="nfp_…" value={token}
               onChange={(e) => setToken(e.target.value)} aria-invalid={Boolean(error)} aria-describedby="token-help" />
-            <p id="token-help" className="text-xs text-muted-foreground">
-              Create one in Netlify under User settings, then Applications.{" "}
-              <a className="text-foreground underline underline-offset-4" href="https://app.netlify.com/user/applications#personal-access-tokens" target="_blank" rel="noreferrer">Open it</a>
-            </p>
+            <p id="token-help" className="text-xs text-muted-foreground">Starts with <span className="font-mono">nfp_</span>. Checked with Netlify before anything is saved.</p>
           </div>
           {teams && (
             <fieldset className="grid gap-2">
@@ -185,9 +205,8 @@ function Connect() {
             {busy && <Loader2 className="animate-spin" />} {busy ? "Checking token" : teams ? "Connect this team" : "Connect"}
           </Button>
         </form>
-      </CardContent>
-    </Card>
   );
+  return bare ? form : <Card><CardContent>{form}</CardContent></Card>;
 }
 
 /* ---------------- Report ---------------- */
@@ -290,7 +309,7 @@ function ReportPage({ sample }: { sample: boolean }) {
                 {state === "pending" && <Loader2 className="size-5 animate-spin text-muted-foreground" />}
                 {state === "signedout" && (
                   <>
-                    <Button asChild><a href="/#connect" onClick={goConnect}>Connect a team</a></Button>
+                    <Button asChild><a href="/connect" onClick={onLink}>Connect a team</a></Button>
                     <Button asChild variant="ghost"><a href="/sample" onClick={onLink}>See the sample</a></Button>
                   </>
                 )}
@@ -310,7 +329,7 @@ function ReportPage({ sample }: { sample: boolean }) {
           {report.team.name}
           {report.team.plan && <span className="ml-2 font-normal text-muted-foreground">{report.team.plan} plan</span>}
         </h2>
-        {report.team.sample && <a href="/#connect" onClick={goConnect} className="text-sm font-medium text-primary hover:underline">Connect your own team</a>}
+        {report.team.sample && <a href="/connect" onClick={onLink} className="text-sm font-medium text-primary hover:underline">Connect your own team</a>}
       </div>
       <div className="space-y-4">
         <Verdict report={report} />
