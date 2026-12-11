@@ -110,7 +110,13 @@ function Landing() {
     : <Button asChild size="lg" className="max-sm:h-11"><a href="/connect" onClick={onLink}>Connect your team</a></Button>;
 
   return (
-    <Shell right={connected ? <Button asChild size="sm" variant="ghost"><a href="/report" onClick={onLink}>Your report</a></Button> : <Button asChild size="sm" variant="ghost"><a href="/connect" onClick={onLink}>Connect</a></Button>}>
+    <Shell right={
+      <Button asChild variant="outline" className="h-9 bg-card px-3.5 shadow-none max-sm:h-11">
+        {connected
+          ? <a href="/report" onClick={onLink}><span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />Open report</a>
+          : <a href="/connect" onClick={onLink}>Connect a team</a>}
+      </Button>
+    }>
       <section className="max-w-3xl pt-14 pb-10 sm:pt-20">
         <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Know before your sites go down.</h1>
         <p className="mt-4 max-w-2xl text-lg text-pretty text-muted-foreground">
