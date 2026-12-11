@@ -23,3 +23,14 @@ test("sample team adds up: projects + team-wide == used, and it pauses before re
   expect(r.forecast.kind).toBe("runs_out");
   expect(r.anomalies.map((a) => a.kind).sort()).toEqual(["bot_spike", "burn_jump", "traffic_spike"]);
 });
+
+test("overnight shows only the latest day's findings, named by day when it isn't yesterday", () => {
+  const day = (k: number) => new Date(base.now - k * 86_400_000).toISOString().slice(0, 10);
+  const jump = (k: number, credits: number) => ({ kind: "burn_jump" as const, day: day(k), severity: "warn" as const, evidence: { credits, trailing_median: 0.05, ratio: 3 } });
+  const fresh = buildReport({ ...base, balance: { used: 16, available: 284, total: 300 }, projectDaily: [], anomalies: [jump(1, 2.8), jump(2, 1.02)] });
+  expect(fresh.anomalies.map((a) => a.text)).toEqual(["Your team used 2.80 credits yesterday, 3x a normal day."]);
+  const stale = buildReport({ ...base, balance: { used: 16, available: 284, total: 300 }, projectDaily: [], anomalies: [jump(2, 1.02), jump(3, 0.5)] });
+  expect(stale.anomalies).toHaveLength(1);
+  expect(stale.anomalies[0].text).not.toContain("yesterday");
+  expect(stale.anomalies[0].text).toMatch(/1\.02 credits on \w{3} \d{1,2} \w{3}/);
+});

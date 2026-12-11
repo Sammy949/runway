@@ -17,15 +17,20 @@ export function clearCookie(): string {
 }
 
 function cookieHeader(value: string, maxAge: number) {
-  const secure = process.env.CONTEXT === "dev" ? "" : "; Secure";
-  return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  return cookie(COOKIE, value, maxAge);
 }
 
-function readCookie(req: Request): string | null {
+/** HttpOnly, SameSite=Lax cookie; Secure everywhere except local dev. */
+export function cookie(name: string, value: string, maxAge: number, path = "/"): string {
+  const secure = process.env.CONTEXT === "dev" ? "" : "; Secure";
+  return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+export function readCookie(req: Request, name = COOKIE): string | null {
   const raw = req.headers.get("cookie") ?? "";
   for (const part of raw.split(/;\s*/)) {
     const [k, ...v] = part.split("=");
-    if (k === COOKIE) return v.join("=") || null;
+    if (k === name) return v.join("=") || null;
   }
   return null;
 }

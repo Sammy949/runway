@@ -11,8 +11,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import netlifyLogo from "./assets/netlify/full.svg";
+import { Planner, ReportHeader, ReportView } from "./report-view.tsx";
 import { ConnectPage } from "./connect.tsx";
-import { Daily, Method, Overnight, Projects, TeamActions, Verdict } from "./report.tsx";
+import { Method, TeamActions } from "./report.tsx";
 
 export function navigate(path: string) {
   history.pushState(null, "", path);
@@ -121,18 +122,15 @@ function Landing() {
         </div>
       </section>
 
-      <section aria-label="Sample report" className="space-y-4">
-        <p className="text-sm text-muted-foreground">This morning's report for a sample team, Acme Studio:</p>
-        {sample ? <Verdict report={sample} /> : <Skeleton className="h-[470px] w-full rounded-xl sm:h-[420px]" />}
-        <div>
-          <div className="relative max-h-[340px] overflow-hidden">
-            <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-start">
-              {sample ? <><Projects report={sample} /><Overnight report={sample} /></> : <><Skeleton className="h-72 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></>}
-            </div>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-b from-transparent to-background" aria-hidden="true" />
+      <section aria-label="Sample report">
+        <p className="mb-3 text-sm text-muted-foreground">This morning's report for a sample team:</p>
+        <div className="relative overflow-hidden rounded-2xl border bg-background">
+          <div className="max-h-[1020px] overflow-hidden p-5 sm:max-h-[900px] sm:p-8" inert>
+            {sample ? <><ReportHeader report={sample} preview /><div className="mt-12"><Planner report={sample} /></div></> : <Skeleton className="h-[640px] w-full rounded-xl" />}
           </div>
-          <div className="mt-2 flex justify-center">
-            <Button asChild variant="outline" className="max-sm:h-11"><a href="/sample" onClick={onLink}>See the whole report</a></Button>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-background" aria-hidden="true" />
+          <div className="absolute inset-x-0 bottom-6 flex justify-center">
+            <Button asChild size="lg" className="max-sm:h-11"><a href="/sample" onClick={onLink}>See the whole report</a></Button>
           </div>
         </div>
       </section>
@@ -142,7 +140,7 @@ function Landing() {
           <div className="space-y-2">
             <h2 className="text-xl font-semibold tracking-tight">See your own team's runway</h2>
             <p className="max-w-2xl text-pretty text-muted-foreground">
-              Connecting takes about two minutes. The next page explains exactly what Runway reads, how the token is stored, and how to remove it.
+              The next page explains exactly what Runway reads, how access is stored, and how to remove it.
             </p>
           </div>
           <Button asChild size="lg" className="max-sm:h-11"><a href="/connect" onClick={onLink}>Connect your team</a></Button>
@@ -324,21 +322,7 @@ function ReportPage({ sample }: { sample: boolean }) {
 
   return (
     <Shell right={<TeamActions report={report} onRefresh={refresh} onDisconnect={disconnect} />}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2 pt-8 pb-4">
-        <h2 className="text-sm font-medium">
-          {report.team.name}
-          {report.team.plan && <span className="ml-2 font-normal text-muted-foreground">{report.team.plan} plan</span>}
-        </h2>
-        {report.team.sample && <a href="/connect" onClick={onLink} className="text-sm font-medium text-primary hover:underline">Connect your own team</a>}
-      </div>
-      <div className="space-y-4">
-        <Verdict report={report} />
-        <div className="grid gap-4 lg:grid-cols-[1.25fr_1fr] lg:items-start">
-          <Projects report={report} />
-          <Overnight report={report} />
-        </div>
-        <Daily report={report} />
-      </div>
+      <ReportView report={report} />
       <div className="mt-12 border-t pt-8"><Method report={report} /></div>
     </Shell>
   );

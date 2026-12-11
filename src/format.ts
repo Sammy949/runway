@@ -5,7 +5,8 @@ export function fmtDate(v: string, withTime = false): string {
   if (!v) return "";
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(v);
   const d = new Date(dateOnly ? `${v}T12:00:00Z` : v);
-  const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", ...(dateOnly ? { timeZone: "UTC" } : {}) };
+  // Dates are UTC everywhere (the AI note's facts are too), so the page and the note never disagree by a day.
+  const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", ...(dateOnly || !withTime ? { timeZone: "UTC" } : {}) };
   const s = d.toLocaleDateString("en-GB", opts).replace(",", "");
   if (!withTime) return s;
   return `${s}, ${d.toLocaleTimeString("en-GB", { hour: "numeric", hour12: true }).replace(" ", "")}`;

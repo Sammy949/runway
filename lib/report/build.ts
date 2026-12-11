@@ -32,7 +32,8 @@ export type Report = {
   operationalMode: boolean;
   forecast: Forecast;
   headline: string;
-  burn: { date: string; total: number; live: boolean }[]; // last 14 completed days + today
+  burn: { date: string; total: number; live: boolean; byMeter: Partial<Record<Meter, number>> }[]; // last 14 completed days + today
+  meters: Partial<Record<Meter, number>>; // this period's team usage by meter
   projects: ProjectRow[];
   unattributed: { credits: number; byMeter: Partial<Record<Meter, number>>; notItemised: number }; // notItemised: usage Netlify hasn't split by meter yet (today so far)
   anomalies: (Anomaly & { projectName: string | null; text: string })[];
@@ -84,10 +85,15 @@ export function buildReport(input: ReportInput): Report {
   const unattributedCredits = Math.max(0, balance.used - projects.reduce((s, p) => s + p.credits, 0));
 
   const names = new Map(input.projects.map((p) => [p.id, p.name]));
+  // "Overnight" means the latest checked day only; older findings would contradict it.
+  const latestDay = input.anomalies.reduce((m, a) => (a.day > m ? a.day : m), "");
+  const yesterday = new Date(now - 86_400_000).toISOString().slice(0, 10);
+  const when = latestDay === yesterday ? "yesterday" : `on ${new Date(`${latestDay}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "")}`;
   const anomalies = input.anomalies
+    .filter((a) => a.day === latestDay)
     .map((a) => {
       const projectName = a.projectId ? names.get(a.projectId) ?? null : null;
-      return { ...a, projectName, text: describe(a, projectName) };
+      return { ...a, projectName, text: describe(a, projectName, when) };
     })
     .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "high" ? -1 : 1));
 
@@ -100,7 +106,8 @@ export function buildReport(input: ReportInput): Report {
     operationalMode: input.operationalMode,
     forecast: f,
     headline: headline(f, input.operationalMode),
-    burn: daily.slice(-15).map((d) => ({ date: d.date, total: d.total, live: d.live })),
+    burn: daily.slice(-15).map((d) => ({ date: d.date, total: d.total, live: d.live, byMeter: d.byMeter })),
+    meters: periodMeters,
     projects,
     unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
     anomalies,
@@ -130,19 +137,19 @@ export function headline(f: Forecast, operationalMode: boolean): string {
   }
 }
 
-export function describe(a: Anomaly, project: string | null): string {
+export function describe(a: Anomaly, project: string | null, when = "yesterday"): string {
   const e = a.evidence as Record<string, number>;
   const p = project ?? "One project";
   switch (a.kind) {
     case "bot_spike":
-      return `${p}'s requests jumped to ${fmtInt(e.requests)} yesterday, against a usual ${fmtInt(e.trailing_median)}. Check its logs for automated traffic.`;
+      return `${p}'s requests jumped to ${fmtInt(e.requests)} ${when}, against a usual ${fmtInt(e.trailing_median)}. Check its logs for automated traffic.`;
     case "traffic_spike":
-      return `${p} served ${fmtBytes(e.bandwidth_bytes)} yesterday, ${e.ratio}x its usual. Check for bots or an unexpectedly heavy file.`;
+      return `${p} served ${fmtBytes(e.bandwidth_bytes)} ${when}, ${e.ratio}x its usual. Check for bots or an unexpectedly heavy file.`;
     case "deploy_loop":
-      return `Production deploys are unusually high on ${p}: ${e.deploys_today} yesterday, costing ${e.credits_today} credits. Check your deploy workflow before more credits go.`;
+      return `Production deploys are unusually high on ${p}: ${e.deploys_today} ${when}, costing ${e.credits_today} credits. Check your deploy workflow before more credits go.`;
     case "burn_jump":
-      return `Your team used ${fmtCredits(e.credits)} credits yesterday, ${e.ratio}x a normal day.`;
+      return `Your team used ${fmtCredits(e.credits)} credits ${when}, ${e.ratio}x a normal day.`;
     case "ai_jump":
-      return `AI usage cost ${fmtCredits(e.ai_credits)} credits yesterday, ${e.ratio}x the usual.`;
+      return `AI usage cost ${fmtCredits(e.ai_credits)} credits ${when}, ${e.ratio}x the usual.`;
   }
 }

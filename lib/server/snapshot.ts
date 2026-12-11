@@ -38,7 +38,7 @@ export async function runSnapshot(sql: Sql, teamId: number, client?: Client): Pr
 
     await sql`
       UPDATE teams SET slug = ${acct.slug}, name = ${acct.name}, plan = ${acct.planSlug}, monthly_allotment = ${Math.round(credits.total)},
-        billing_period_start = ${acct.periodStart}::timestamptz::date, billing_period_end = ${acct.periodEnd}::timestamptz::date,
+        billing_period_start = ${acct.periodStart}::timestamptz, billing_period_end = ${acct.periodEnd}::timestamptz,
         balance_used = ${credits.used}, balance_available = ${credits.available}, balance_total = ${credits.total},
         in_operational_mode = ${acct.inOperationalMode}
       WHERE id = ${teamId}`;
