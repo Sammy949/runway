@@ -3,7 +3,10 @@ import { useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Area, Line, ReferenceArea, ReferenceLine, ReferenceDot, XAxis, YAxis } from "recharts";
 import type { Report } from "../lib/report/build.ts";
 import type { Meter } from "../lib/domain/credits.ts";
+import { toast } from "sonner";
+import { Copy, ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { onLink } from "./App.tsx";
@@ -267,10 +270,48 @@ const planName = (p: string | null) => (p ? p.charAt(0).toUpperCase() + p.slice(
 
 function StatusPill({ report }: { report: Report }) {
   const f = report.forecast;
-  if (f.kind === "runs_out")
-    return <Badge className="border-destructive/25 bg-destructive/10 text-destructive"><span className="size-1.5 rounded-full bg-destructive" aria-hidden="true" />Pauses in {f.daysLeft < 10 ? f.daysLeft.toFixed(1) : Math.round(f.daysLeft)} days</Badge>;
+  const red = "border-destructive/25 bg-destructive/10 text-destructive";
+  const dot = (c: string) => <span className={`size-1.5 rounded-full ${c}`} aria-hidden="true" />;
+  if (report.limits.kind === "stuck") return <Badge className={red}>{dot("bg-destructive")}Marked over limit</Badge>;
+  if (report.limits.kind === "over_limit") return <Badge className={red}>{dot("bg-destructive")}Paused by Netlify</Badge>;
+  if (report.limits.kind === "operational") return <Badge className="border-warning/40 bg-warning/15 text-foreground">{dot("bg-warning")}Deploys paused</Badge>;
+  if (f.kind === "runs_out") return <Badge className={red}>{dot("bg-destructive")}Pauses in {f.daysLeft < 10 ? f.daysLeft.toFixed(1) : Math.round(f.daysLeft)} days</Badge>;
   if (f.kind === "no_data") return <Badge variant="outline">No usage yet</Badge>;
-  return <Badge className="border-primary/25 bg-primary/10 text-primary"><span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />On course</Badge>;
+  return <Badge className="border-primary/25 bg-primary/10 text-primary">{dot("bg-primary")}On course</Badge>;
+}
+
+/** Shown when Netlify's own flags disagree with the balance, or when Netlify has paused the team. */
+function LimitBanner({ report }: { report: Report }) {
+  const l = report.limits;
+  if (l.kind !== "stuck" && l.kind !== "over_limit") return null;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(l.message ?? ""); toast("Support message copied."); }
+    catch { toast("Couldn't copy. Select the message below and copy it."); }
+  };
+  return (
+    <section role="alert" className="mb-8 rounded-xl border border-destructive/30 bg-destructive/5 p-5 sm:p-6">
+      <h2 className="font-semibold text-destructive">
+        {l.kind === "stuck" ? <>Netlify still marks this team as over its limit, with {credits(report.balance.available)} credits left.</> : <>Netlify has paused this team for going over its limit.</>}
+      </h2>
+      <p className="mt-2 max-w-2xl text-sm text-pretty">
+        {l.kind === "stuck"
+          ? <>This usually happens after a reset or a top-up, and Netlify support can clear it. Sites or production deploys may stay paused until they do.{l.flaggedSites.length > 0 && <> Flagged: {l.flaggedSites.join(", ")}.</>}</>
+          : <>Sites stay paused until credits reset on {fmtDate(report.period.end)} or credits are added.</>}
+      </p>
+      {l.message && (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button onClick={copy} className="max-sm:h-11"><Copy />Copy support message</Button>
+            <Button asChild variant="outline" className="bg-card max-sm:h-11"><a href="https://www.netlify.com/support/" target="_blank" rel="noreferrer">Open Netlify support<ExternalLink /></a></Button>
+          </div>
+          <details className="mt-4 text-sm">
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">See the message</summary>
+            <pre className="mt-2 overflow-x-auto rounded-md border bg-card p-3 text-xs leading-relaxed whitespace-pre-wrap">{l.message}</pre>
+          </details>
+        </>
+      )}
+    </section>
+  );
 }
 
 /** Team line, headline sentence, the note and the four tiles. The landing page shows this on its own. */
@@ -284,6 +325,7 @@ export function ReportHeader({ report, preview = false }: { report: Report; prev
   const daysToReset = Math.max(0, (Date.parse(report.period.end) - Date.parse(report.asOf)) / DAY);
   return (
     <>
+      {!preview && <LimitBanner report={report} />}
       <header className="max-w-3xl">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">{report.team.name}</span>
@@ -305,6 +347,7 @@ export function ReportHeader({ report, preview = false }: { report: Report; prev
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Tile label="Credits left" value={credits(report.balance.available)} sub={`of ${credits(report.balance.total)} this period`}>
           <div className="mt-3 h-2 rounded-full bg-primary/15" role="img" aria-label={`${pct(usedShare)} used`}><div className={usedShare > 0.85 ? "h-2 rounded-full bg-destructive" : "h-2 rounded-full bg-primary"} style={{ width: `${Math.min(100, usedShare * 100)}%` }} /></div>
+          <p className="mt-2 text-xs text-muted-foreground">{report.limits.deploysLeft === 0 ? "Not enough for a production deploy" : `Enough for ${report.limits.deploysLeft} production deploy${report.limits.deploysLeft === 1 ? "" : "s"}`}</p>
         </Tile>
         <Tile label="Burn rate" value={rate(pace)} sub="credits a day, weighted to recent days">
           <Sparkline values={report.burn.filter((d) => !d.live).map((d) => d.total)} className="mt-2" />

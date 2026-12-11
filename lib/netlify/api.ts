@@ -63,6 +63,10 @@ export function netlifyClient(token: string, fetchImpl: typeof fetch = fetch) {
         periodEnd: str(a.next_billing_period_start),
         inOperationalMode: Boolean(a.in_operational_mode),
         daysUntilDisabled: a.days_until_disabled ?? null,
+        // Undocumented. Users paste these when Netlify keeps a team paused after a reset or top-up.
+        usagesExceeded: Array.isArray(a.usages_exceeded) ? a.usages_exceeded : [],
+        sitesWithUsageExceeded: Array.isArray(a.sites_with_usage_exceeded) ? a.sites_with_usage_exceeded : [],
+        limitsExceeded: Array.isArray(a.configurable_limits_exceeded) ? a.configurable_limits_exceeded : [],
         raw: a,
       }));
     },
@@ -161,7 +165,8 @@ export function netlifyClient(token: string, fetchImpl: typeof fetch = fetch) {
 
 export type Account = {
   id: string; slug: string; name: string; planSlug: string | null; planCredits: number | null;
-  periodStart: string; periodEnd: string; inOperationalMode: boolean; daysUntilDisabled: number | null; raw: unknown;
+  periodStart: string; periodEnd: string; inOperationalMode: boolean; daysUntilDisabled: number | null;
+  usagesExceeded: unknown[]; sitesWithUsageExceeded: unknown[]; limitsExceeded: unknown[]; raw: unknown;
 };
 export type Site = { id: string; name: string; url: string | null; hosts: string[] };
 export type Deploy = { id: string; state: string; context: string; skipped: boolean | null; created_at: string; published_at: string | null };

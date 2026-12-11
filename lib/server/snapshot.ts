@@ -40,7 +40,13 @@ export async function runSnapshot(sql: Sql, teamId: number, client?: Client): Pr
       UPDATE teams SET slug = ${acct.slug}, name = ${acct.name}, plan = ${acct.planSlug}, monthly_allotment = ${Math.round(credits.total)},
         billing_period_start = ${acct.periodStart}::timestamptz, billing_period_end = ${acct.periodEnd}::timestamptz,
         balance_used = ${credits.used}, balance_available = ${credits.available}, balance_total = ${credits.total},
-        in_operational_mode = ${acct.inOperationalMode}
+        in_operational_mode = ${acct.inOperationalMode},
+        usages_exceeded = ${JSON.stringify(acct.usagesExceeded)}::jsonb,
+        sites_with_usage_exceeded = ${JSON.stringify(acct.sitesWithUsageExceeded)}::jsonb,
+        limits_exceeded = ${JSON.stringify(acct.limitsExceeded)}::jsonb,
+        flags_seen_at = CASE
+          WHEN ${acct.usagesExceeded.length + acct.sitesWithUsageExceeded.length + acct.limitsExceeded.length} = 0 THEN NULL
+          ELSE COALESCE(flags_seen_at, now()) END
       WHERE id = ${teamId}`;
 
     // Projects

@@ -4,18 +4,20 @@
 import { CREDITS, bandwidthCredits, type Meter } from "../domain/credits.ts";
 import { forecast, type Forecast } from "../domain/forecast.ts";
 import type { Anomaly } from "../domain/anomalies.ts";
+import { flaggedSiteIds, limitStatus, supportMessage, type LimitFlags, type LimitStatus } from "../domain/limits.ts";
 
 export type ReportInput = {
-  team: { name: string; plan: string | null; sample: boolean };
+  team: { name: string; plan: string | null; sample: boolean; slug?: string | null };
   now: number;
   balance: { used: number; available: number; total: number };
   period: { start: string; end: string }; // ISO
   operationalMode: boolean;
   teamDaily: { date: string; total: number; byMeter: Partial<Record<Meter, number>>; live: boolean }[];
-  projects: { id: string; name: string; url: string | null }[];
+  projects: { id: string; name: string; url: string | null; netlifyId?: string }[];
   projectDaily: { projectId: string; date: string; deploys: number; bandwidthBytes: number }[];
   anomalies: Anomaly[];
   lastSnapshotAt: string | null;
+  limitFlags?: LimitFlags | null; // Netlify's over-limit flags at the last snapshot
 };
 
 export type ProjectRow = {
@@ -38,6 +40,8 @@ export type Report = {
   unattributed: { credits: number; byMeter: Partial<Record<Meter, number>>; notItemised: number }; // notItemised: usage Netlify hasn't split by meter yet (today so far)
   anomalies: (Anomaly & { projectName: string | null; text: string })[];
   unitCosts: typeof CREDITS;
+  /** Netlify's over-limit flags against the real balance; `message` is a ready support ticket when stuck. */
+  limits: LimitStatus & { flaggedSites: string[]; message: string | null; deploysLeft: number };
   /** Morning note. Filled by the server after buildReport (stored AI text, or the template). */
   summary: { text: string; source: "ai" | "template"; model: string | null } | null;
 };
@@ -111,6 +115,7 @@ export function buildReport(input: ReportInput): Report {
     projects,
     unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
     anomalies,
+    limits: limitsFor(input),
     unitCosts: CREDITS,
     summary: null,
   };
@@ -152,4 +157,17 @@ export function describe(a: Anomaly, project: string | null, when = "yesterday")
     case "ai_jump":
       return `AI usage cost ${fmtCredits(e.ai_credits)} credits ${when}, ${e.ratio}x the usual.`;
   }
+}
+
+function limitsFor(input: ReportInput): Report["limits"] {
+  const st = limitStatus(input.limitFlags ?? null, input.balance.available, input.operationalMode);
+  const deploysLeft = Math.max(0, Math.floor(input.balance.available / CREDITS.productionDeploy));
+  if (st.kind !== "stuck" && st.kind !== "over_limit") return { ...st, flaggedSites: [], message: null, deploysLeft };
+  const byNetlifyId = new Map(input.projects.filter((p) => p.netlifyId).map((p) => [p.netlifyId!, p.name]));
+  const flaggedSites = flaggedSiteIds(st.flags).map((id) => byNetlifyId.get(id) ?? id);
+  const message = st.kind === "stuck"
+    ? supportMessage({ teamName: input.team.name, teamSlug: input.team.slug ?? null, available: input.balance.available, total: input.balance.total,
+        periodStart: input.period.start, checkedAt: input.lastSnapshotAt ?? new Date(input.now).toISOString(), flags: st.flags })
+    : null;
+  return { ...st, flaggedSites, message, deploysLeft };
 }
