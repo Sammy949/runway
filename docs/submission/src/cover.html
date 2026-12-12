@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Runway cover</title>
+<style>
+  @font-face { font-family: Geist; src: url(fonts/geist-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+  :root { --bg: oklch(0.986 0.003 200); --fg: oklch(0.22 0.014 230); --muted: oklch(0.49 0.016 230); --primary: oklch(0.43 0.075 192); --red: oklch(0.56 0.19 27); --deep: oklch(0.32 0.05 195); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 900px; }
+  body { background: var(--deep); color: #fff; font-family: Geist, sans-serif; overflow: hidden; position: relative; }
+  .copy { position: absolute; left: 80px; top: 80px; width: 560px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 600; }
+  .brand img { width: 34px; height: 34px; }
+  .brand span { font-weight: 400; opacity: 0.7; }
+  h1 { margin-top: 56px; font-size: 68px; line-height: 1.02; letter-spacing: -0.035em; font-weight: 650; }
+  p { margin-top: 24px; font-size: 22px; line-height: 1.45; color: oklch(0.88 0.02 195); }
+  .meta { position: absolute; left: 80px; bottom: 72px; font-size: 17px; color: oklch(0.82 0.03 195); }
+  .meta b { color: #fff; font-weight: 600; }
+  .shot { position: absolute; left: 700px; top: 96px; width: 1000px; border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px -20px oklch(0.1 0.02 200 / 0.6); }
+  .shot img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="brand"><img src="logo.svg" alt="">Runway <span>for Netlify</span></div>
+    <h1>Know before your sites pause.</h1>
+    <p>When a Netlify team runs out of credits, every site on it pauses. Runway forecasts the day, shows which project is spending, and plans what to cut.</p>
+  </div>
+  <p class="meta"><b>runway-for-netlify.netlify.app</b> · Netlify Database + AI Gateway</p>
+  <div class="shot"><img src="report-top.png" alt=""></div>
+</body>
+</html>
