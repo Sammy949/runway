@@ -97,8 +97,8 @@ During development, with the real model on the sample team, the first prompt pro
 writing "about 2,000" requests (the data says 1,992). The current prompt passed 5 of 5 runs, and each plan reached the
 reset.
 
-Locally there is no gateway on the free plan, so `RUNWAY_AI_PROVIDER=fixture` uses a deterministic stand-in that goes
-through the same checks.
+In my testing, the gateway refused local dev calls on the free plan, so use `RUNWAY_AI_PROVIDER=fixture` locally. It
+uses a deterministic stand-in that goes through the same checks.
 
 ## Claims to code
 
