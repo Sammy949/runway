@@ -56,7 +56,12 @@ export default async (req: Request) => {
     await sendTestAlert(report, email, teamId, new URL(req.url).origin, mailer);
     return Response.json({ ok: true, email, sent: mailer.name !== "log", sender });
   } catch (e) {
-    console.error(`[alerts] test for team ${teamId} failed:`, e instanceof Error ? e.message : e);
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[alerts] test for team ${teamId} failed:`, msg);
+    // Resend's test sender only delivers to the Resend account's own address; retrying won't change that.
+    if (sender === "test" && msg.startsWith("Resend 403")) {
+      return Response.json({ ok: true, email, sent: false, note: `${saved}Email is in test mode on this deploy, so ${email} won't receive alerts. Only the site owner's address does.` });
+    }
     return Response.json({ ok: true, email, sent: false, note: `${saved}The test email didn't send. Try again in a few minutes.` });
   }
 };

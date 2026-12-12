@@ -76,6 +76,11 @@ function AlertsDialog({ trigger, id }: { trigger: ReactNode; id: string }) {
             {s.email ? <>Sending to <span className="font-medium break-all text-foreground">{s.email}</span>.</> : "Before credits run out, when usage jumps, or if Netlify flags the team. At most once a day."}
           </DialogDescription>
         </DialogHeader>
+        {s.sender === "test" && (
+          <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-pretty">
+            Email is in test mode on this deploy: only the site owner's address receives alerts. Any other address won't get them.
+          </p>
+        )}
         {s.email ? (
           <>
             <DialogFooter className="-mx-6 -mb-6 px-6">
@@ -113,7 +118,7 @@ function AlertsDialog({ trigger, id }: { trigger: ReactNode; id: string }) {
 /** B: under the verdict. An offer while alerts are off (stronger when sites are about to pause), a status once on. */
 export function AlertsLine({ urgent = false }: { urgent?: boolean }) {
   const c = useContext(Ctx);
-  if (!c || c.a.failed || !c.a.s) return null;
+  if (!c || c.a.failed || !c.a.s || c.a.s.sender === "log") return null; // no mail key on this deploy: don't promise email
   const email = c.a.s.email;
   return (
     <div className="mt-6">
@@ -133,7 +138,7 @@ export function AlertsLine({ urgent = false }: { urgent?: boolean }) {
 /** G: a quiet offer next to something that went wrong. Only while alerts are off. */
 export function AlertsOffer({ label, className }: { label: string; className?: string }) {
   const c = useContext(Ctx);
-  if (!c || !c.a.s || c.a.s.email) return null;
+  if (!c || !c.a.s || c.a.s.email || c.a.s.sender === "log") return null;
   return (
     <div className={className}>
       <AlertsDialog id={`alerts-${label.length}`} trigger={
