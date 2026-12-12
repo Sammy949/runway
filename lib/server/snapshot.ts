@@ -7,7 +7,8 @@ import { aiJump, bandwidthSpike, burnJump, deployLoop, requestSpike, RULES, type
 import { decryptToken } from "./crypto.ts";
 import { json, pool, type Sql } from "./db.ts";
 import { loadReport } from "../report/load.ts";
-import { refreshTeamSummary } from "./summaries.ts";
+import { refreshTeamSummary, teamSummary } from "./summaries.ts";
+import { sendTeamAlerts } from "./alerts.ts";
 
 const DAY = 86_400_000;
 const BACKFILL_DAYS = 90;
@@ -17,7 +18,7 @@ const CONCURRENCY = 6;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const dayStart = (d: string) => Date.parse(`${d}T00:00:00Z`);
 
-export type SnapshotResult = { days: number; projects: number; anomalies: number; requestErrors: number; ms: number };
+export type SnapshotResult = { alerts: string[]; days: number; projects: number; anomalies: number; requestErrors: number; ms: number };
 
 export async function runSnapshot(sql: Sql, teamId: number, client?: Client): Promise<SnapshotResult> {
   const t0 = Date.now();
@@ -190,8 +191,13 @@ export async function runSnapshot(sql: Sql, teamId: number, client?: Client): Pr
 
     await sql`UPDATE teams SET snapshot_status = 'ok', last_snapshot_at = now(), project_data_through = ${yesterday}::date WHERE id = ${teamId}`;
     const report = await loadReport(sql, teamId);
-    if (report) await refreshTeamSummary(sql, teamId, report);
-    return { days: toFetch.length - 1, projects: sites.length, anomalies: found.length, requestErrors, ms: Date.now() - t0 };
+    let alerts: string[] = [];
+    if (report) {
+      await refreshTeamSummary(sql, teamId, report);
+      report.summary = await teamSummary(sql, teamId, report);
+      alerts = (await sendTeamAlerts(sql, teamId, report, process.env.URL ?? "http://localhost:8888")).sent;
+    }
+    return { alerts, days: toFetch.length - 1, projects: sites.length, anomalies: found.length, requestErrors, ms: Date.now() - t0 };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await sql`UPDATE teams SET snapshot_status = 'error', snapshot_error = ${msg.slice(0, 500)} WHERE id = ${teamId}`;

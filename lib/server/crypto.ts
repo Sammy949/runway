@@ -37,16 +37,24 @@ export function randomId(bytes = 32): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 }
 
-/** HMAC proving an internal call (cron or connect -> background snapshot) came from this app. */
-export async function internalSignature(teamId: string | number): Promise<string> {
+/** HMAC over "<purpose>:<id>", keyed by RUNWAY_TOKEN_KEY. */
+async function hmac(purpose: string, id: string | number): Promise<string> {
   const k = await crypto.subtle.importKey("raw", keyBytes() as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", k, te.encode(`snapshot:${teamId}`));
+  const sig = await crypto.subtle.sign("HMAC", k, te.encode(`${purpose}:${id}`));
   return Buffer.from(sig).toString("base64url");
 }
 
-export async function verifyInternalSignature(teamId: string | number, sig: string | null): Promise<boolean> {
+/** HMAC proving an internal call (cron or connect -> background snapshot) came from this app. */
+export const internalSignature = (teamId: string | number) => hmac("snapshot", teamId);
+/** Signs a team's unsubscribe link, so the link works without signing in and can't be forged for another team. */
+export const unsubscribeSignature = (teamId: string | number) => hmac("unsubscribe", teamId);
+
+export const verifyInternalSignature = (teamId: string | number, sig: string | null) => verify(internalSignature(teamId), sig);
+export const verifyUnsubscribeSignature = (teamId: string | number, sig: string | null) => verify(unsubscribeSignature(teamId), sig);
+
+async function verify(expectedP: Promise<string>, sig: string | null): Promise<boolean> {
   if (!sig) return false;
-  const expected = await internalSignature(teamId);
+  const expected = await expectedP;
   if (expected.length !== sig.length) return false;
   let diff = 0;
   for (let i = 0; i < sig.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);

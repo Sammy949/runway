@@ -71,6 +71,12 @@ export function netlifyClient(token: string, fetchImpl: typeof fetch = fetch) {
       }));
     },
 
+    /** Documented. The token owner's email, used only to pre-fill the alert opt-in. */
+    async userEmail(): Promise<string | null> {
+      const u = await call<{ email?: unknown }>(`${V1}/user`);
+      return typeof u.email === "string" && u.email.includes("@") ? u.email : null;
+    },
+
     /** Documented. */
     async sites(slug: string): Promise<Site[]> {
       const out: Site[] = [];

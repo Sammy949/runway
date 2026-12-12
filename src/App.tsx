@@ -14,6 +14,7 @@ import netlifyLogo from "./assets/netlify/full.svg";
 import { Planner, ReportHeader, ReportView } from "./report-view.tsx";
 import { ConnectPage } from "./connect.tsx";
 import { Method, TeamActions } from "./report.tsx";
+import { AlertsProvider } from "./alerts.tsx";
 
 export function navigate(path: string) {
   history.pushState(null, "", path);
@@ -328,7 +329,7 @@ function ReportPage({ sample }: { sample: boolean }) {
 
   return (
     <Shell right={<TeamActions report={report} onRefresh={refresh} onDisconnect={disconnect} />}>
-      <ReportView report={report} />
+      {report.team.sample ? <ReportView report={report} /> : <AlertsProvider teamName={report.team.name}><ReportView report={report} /></AlertsProvider>}
       <div className="mt-12 border-t pt-8"><Method report={report} /></div>
     </Shell>
   );

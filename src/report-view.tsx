@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { onLink } from "./App.tsx";
+import { AlertsLine, AlertsOffer } from "./alerts.tsx";
 import { DAY, axisNum, balanceSeries, short } from "./report.tsx";
 import { bytes, credits, fmtDate, rate } from "./format.ts";
 
@@ -310,6 +311,7 @@ function LimitBanner({ report }: { report: Report }) {
           </details>
         </>
       )}
+      <AlertsOffer className="mt-3" label="Email me if Netlify flags the team again" />
     </section>
   );
 }
@@ -342,6 +344,7 @@ export function ReportHeader({ report, preview = false }: { report: Report; prev
             {noteLabel(report.summary) && <p className="mt-2 text-xs text-muted-foreground">{noteLabel(report.summary)}</p>}
           </>
         ) : <p className="mt-5 text-lg">{report.headline}</p>}
+        {!preview && <AlertsLine urgent={runsOut} />}
       </header>
 
       <div className="mt-10 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -390,6 +393,7 @@ export function ReportView({ report }: { report: Report }) {
                   ))}
                   {report.anomalies.length === 0 && <li className="text-muted-foreground">Nothing unusual yesterday.</li>}
                 </ul>
+                {report.anomalies.length > 0 && <AlertsOffer className="mt-4 border-t pt-3" label="Get the next jump by email" />}
               </CardContent>
             </Card>
           </div>
