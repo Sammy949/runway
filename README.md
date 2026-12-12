@@ -52,6 +52,11 @@ turns it into a short report.
 7. **Alerts.** Opt-in email when the runway drops under 7 or 3 days, when a spike happens, or when the team is
    flagged. Each alert goes once, and at most one email goes out a day.
 
+<p>
+  <img src="docs/assets/plan.png" alt="A rescue plan on the sample report: Claude proposes cutting Side Project's bandwidth by 90%, its requests by 60% and pausing its production deploys; Runway shows what each step saves a day and that the plan gets the team to the reset" width="49%">
+  <img src="docs/assets/overnight-requests.png" alt="The Overnight card flags Side Project's bot spike; below it, Requests by project shows 14 days of per-project requests that Runway kept in its database, which Netlify keeps for 24 hours" width="49%">
+</p>
+
 ## How Netlify Database is used
 
 Runway is a database app: the morning report is a query over what earlier snapshots stored. Schema:
@@ -86,12 +91,14 @@ Runway already worked out, never raw data, and nothing it writes reaches the pag
   so the new pace is the old pace minus the savings, and the forecast runs again. The plan only claims to reach the
   reset if the arithmetic says so.
 
+![The "How this note was checked" dialog: each number and date in the morning note (Sat 19 Dec, Sun 27 Dec, 168, 30, 250,000, 1,992) next to the fact it matched](docs/assets/note-check.png)
+
 During development, with the real model on the sample team, the first prompt produced one plan that was rejected for
 writing "about 2,000" requests (the data says 1,992). The current prompt passed 5 of 5 runs, and each plan reached the
 reset.
 
-Locally there is no gateway on the free plan, so `RUNWAY_AI_PROVIDER=fixture` uses a deterministic stand-in that goes
-through the same checks.
+In my testing, the gateway refused local dev calls on the free plan, so use `RUNWAY_AI_PROVIDER=fixture` locally. It
+uses a deterministic stand-in that goes through the same checks.
 
 ## Claims to code
 

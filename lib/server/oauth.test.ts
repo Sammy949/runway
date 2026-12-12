@@ -2,6 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { authorizeUrl, exchangeCode, oauthConfig, pendingCookie, readPending, redirect, stateCookie, stateMatches } from "./oauth.ts";
 import { decryptToken, encryptToken } from "./crypto.ts";
 
+// Test-only key so the suite runs on a fresh clone without .env
+process.env.RUNWAY_TOKEN_KEY ??= Buffer.alloc(32, 7).toString("base64");
+
 const cfg = { clientId: "cid", clientSecret: "csecret" };
 const reqWith = (cookieHeader: string) => new Request("https://x.test/api/auth/callback", { headers: { cookie: cookieHeader } });
 const cookieValue = (setCookie: string) => setCookie.split(";")[0];

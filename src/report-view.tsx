@@ -82,7 +82,7 @@ function ProjectBars({ report, limit = 5 }: { report: Report; limit?: number }) 
           <div className="col-span-2 h-2 rounded-full bg-muted">
             <div className={i === 0 ? "h-2 rounded-full bg-primary" : "h-2 rounded-full bg-foreground/25"} style={{ width: `${Math.max(2, (p.credits / max) * 100)}%` }} />
           </div>
-          <span className="col-span-2 -mt-0.5 text-xs text-muted-foreground">{p.deploys} production deploys · {bytes(p.bandwidthBytes)} served</span>
+          <span className="col-span-2 -mt-0.5 text-xs text-muted-foreground">{p.deploys} production deploy{p.deploys === 1 ? "" : "s"} · {bytes(p.bandwidthBytes)} served</span>
         </li>
       ))}
     </ul>
