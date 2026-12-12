@@ -92,7 +92,7 @@ export function Method({ report }: { report: Report }) {
         <h2 className="font-medium text-foreground">How this is calculated</h2>
         <p>Every number comes from Netlify's own usage data, read once a day. The forecast and the overnight checks are plain arithmetic, the same every time.</p>
         <p>Project credits cover production deploys and bandwidth, which Netlify bills per site. Requests, compute and AI are billed for the whole team, so they show as team-wide. Requests per project come from Runway's daily copies of Netlify's 24-hour request data, kept in Netlify Database.</p>
-        <p>Claude writes the morning note and proposes the plan. Runway checks every number in the note and works out what each step saves itself.</p>
+        <p>Runway writes the note's first sentence from the forecast. Claude writes the rest from one finding Runway picked, and proposes the plan. Runway checks every number Claude uses and works out what each step saves itself.</p>
         <a className="inline-flex items-center gap-1 text-foreground hover:underline" href="https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/billing-faq-for-credit-based-plans/" target="_blank" rel="noreferrer">
           Netlify's credit billing FAQ <ExternalLink className="size-3.5" />
         </a>

@@ -9,11 +9,14 @@ export type Findings = {
   status: "runs_out" | "resets_first" | "no_burn" | "no_data" | "out_of_credits";
   days_left?: string;
   pause_date?: string;
+  /** Days between the pause and the reset: how long sites stay paused. */
+  paused_days?: string;
   reset_date: string;
   credits_left: string;
   credits_per_day?: string;
   top_project?: { name: string; credits: string; share_pct: string; production_deploys: string; bandwidth_gb: string };
   team_wide_credits?: string;
+  credits_per_production_deploy: string;
   overnight: { kind: string; project: string | null; finding: string }[];
 };
 
@@ -30,7 +33,9 @@ export function buildFindings(r: Report): Findings {
   return {
     team: r.team.name,
     status,
-    ...(f.kind === "runs_out" ? { days_left: days(f.daysLeft), pause_date: day(f.pauseAt) } : {}),
+    ...(f.kind === "runs_out"
+      ? { days_left: days(f.daysLeft), pause_date: day(f.pauseAt), paused_days: String(Math.round((Date.parse(r.period.end) - Date.parse(f.pauseAt)) / 86_400_000)) }
+      : {}),
     reset_date: day(r.period.end),
     credits_left: credits(r.balance.available),
     ...("burnPerDay" in f ? { credits_per_day: rate(f.burnPerDay) } : {}),
@@ -46,6 +51,30 @@ export function buildFindings(r: Report): Findings {
         }
       : {}),
     ...(r.unattributed.credits >= 0.01 ? { team_wide_credits: credits(r.unattributed.credits) } : {}),
+    credits_per_production_deploy: String(r.unitCosts.productionDeploy),
     overnight: r.anomalies.slice(0, 3).map((a) => ({ kind: a.kind, project: a.projectName, finding: a.text })),
   };
+}
+
+/** The facts a note may quote, each with the label the check dialog shows. The validator allows exactly these. */
+export function labelledFacts(f: Findings): { fact: string; text: string }[] {
+  const out: { fact: string; text: string }[] = [];
+  const add = (fact: string, text?: string) => text && out.push({ fact, text });
+  add("Days left", f.days_left);
+  add("Pause date", f.pause_date);
+  add("Days paused before the reset", f.paused_days);
+  add("Credits left", f.credits_left);
+  add("Credits a day", f.credits_per_day);
+  add("Reset date", f.reset_date);
+  if (f.top_project) {
+    const p = f.top_project;
+    add(`${p.name}, credits`, p.credits);
+    add(`${p.name}, share of use (%)`, p.share_pct);
+    add(`${p.name}, production deploys`, p.production_deploys);
+    add(`${p.name}, bandwidth (GB)`, p.bandwidth_gb);
+  }
+  add("Team-wide credits", f.team_wide_credits);
+  add("Credits per production deploy", f.credits_per_production_deploy);
+  for (const o of f.overnight) add(`Overnight, ${o.project ?? "team"}`, o.finding);
+  return out;
 }

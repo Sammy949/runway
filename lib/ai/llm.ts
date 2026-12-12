@@ -71,8 +71,8 @@ export function fixtureLlm(): Llm {
         const { fixturePlan } = await import("./plan.ts");
         return JSON.stringify(fixturePlan(JSON.parse(user)));
       }
-      const { templateSummary } = await import("./template.ts");
-      return templateSummary(JSON.parse(user));
+      const { runwayRest } = await import("./note.ts");
+      return runwayRest(JSON.parse(user));
     },
   };
 }

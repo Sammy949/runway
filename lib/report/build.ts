@@ -26,6 +26,8 @@ export type ReportInput = {
 export type ProjectRow = {
   id: string; name: string; url: string | null;
   credits: number; share: number; deploys: number; deployCredits: number; bandwidthBytes: number; bandwidthCredits: number;
+  /** Production deploys after the last day Netlify has split by meter (usually today's). In the balance already, not yet in `meters`. */
+  deploysNotItemised: number;
 };
 
 export type Report = {
@@ -38,7 +40,10 @@ export type Report = {
   forecast: Forecast;
   headline: string;
   burn: { date: string; total: number; live: boolean; byMeter: Partial<Record<Meter, number>> }[]; // last 14 completed days + today
-  meters: Partial<Record<Meter, number>>; // this period's team usage by meter
+  meters: Partial<Record<Meter, number>>; // this period's team usage by meter, through `metersThrough`
+  /** Last day Netlify has split by meter, and credits used since then (in the balance, not yet in `meters`). */
+  metersThrough: string | null;
+  notInMeters: number;
   projects: ProjectRow[];
   unattributed: { credits: number; byMeter: Partial<Record<Meter, number>>; notItemised: number }; // notItemised: usage Netlify hasn't split by meter yet (today so far)
   anomalies: (Anomaly & { projectName: string | null; text: string })[];
@@ -52,6 +57,8 @@ export type Report = {
   /** Morning note. Filled by the server after buildReport (stored AI text, or the template). */
   summary: {
     text: string; source: "ai" | "template"; model: string | null;
+    /** AI notes: Runway's own first sentence. The checks cover only the model's part after it. */
+    opening?: string;
     /** Each number in the note and the fact it matched (AI notes). */
     checks?: { value: string; fact: string; ok: boolean }[];
     /** Why Runway's own sentence is shown (template notes), in plain words. */
@@ -72,18 +79,22 @@ export function buildReport(input: ReportInput): Report {
 
   // Per project, current period.
   const rows = new Map<string, ProjectRow>();
-  for (const p of input.projects) rows.set(p.id, { id: p.id, name: p.name, url: p.url, credits: 0, share: 0, deploys: 0, deployCredits: 0, bandwidthBytes: 0, bandwidthCredits: 0 });
+  for (const p of input.projects) rows.set(p.id, { id: p.id, name: p.name, url: p.url, credits: 0, share: 0, deploys: 0, deployCredits: 0, bandwidthBytes: 0, bandwidthCredits: 0, deploysNotItemised: 0 });
+  // Netlify's per-meter history ends at the last completed day; the deploy list and the balance are live.
+  const metersThrough = completed.at(-1)?.date ?? null;
   for (const d of input.projectDaily) {
     const r = rows.get(d.projectId);
     if (!r || !inPeriod(d.date)) continue;
     r.deploys += d.deploys;
     r.bandwidthBytes += d.bandwidthBytes;
+    if (metersThrough === null || d.date > metersThrough) r.deploysNotItemised += d.deploys;
   }
   for (const r of rows.values()) {
     r.deployCredits = r.deploys * CREDITS.productionDeploy;
     r.bandwidthCredits = bandwidthCredits(r.bandwidthBytes);
     r.credits = r.deployCredits + r.bandwidthCredits;
   }
+  // Shares are of the live balance, which includes today's deploys like the project rows do.
   // Netlify's balance can lag a fresh deploy by minutes; never show shares over 100%.
   const shareBase = Math.max(balance.used, [...rows.values()].reduce((s, r) => s + r.credits, 0));
   for (const r of rows.values()) r.share = shareBase > 0 ? r.credits / shareBase : 0;
@@ -125,6 +136,8 @@ export function buildReport(input: ReportInput): Report {
     headline: headline(f, input.operationalMode),
     burn: daily.slice(-15).map((d) => ({ date: d.date, total: d.total, live: d.live, byMeter: d.byMeter })),
     meters: periodMeters,
+    metersThrough,
+    notInMeters: Math.max(0, balance.used - Object.values(periodMeters).reduce((a, b) => a + (b ?? 0), 0)),
     projects,
     unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
     anomalies,
@@ -135,6 +148,9 @@ export function buildReport(input: ReportInput): Report {
     summary: null,
   };
 }
+
+/** A "normal day" below this is treated as this, so a quiet team's usual doesn't turn every deploy into a 900x jump. */
+export const NORMAL_DAY_FLOOR = 1;
 
 export const fmtDays = (d: number) => (d < 10 ? d.toFixed(1) : String(Math.round(d)));
 const fmtCredits = (c: number) => (c >= 100 ? String(Math.round(c)) : c >= 10 ? c.toFixed(1) : c.toFixed(2));
@@ -167,8 +183,14 @@ export function describe(a: Anomaly, project: string | null, when = "yesterday")
       return `${p} served ${fmtBytes(e.bandwidth_bytes)} ${when}, ${e.ratio}x its usual. Check for bots or an unexpectedly heavy file.`;
     case "deploy_loop":
       return `Production deploys are unusually high on ${p}: ${e.deploys_today} ${when}, costing ${e.credits_today} credits. Check your deploy workflow before more credits go.`;
-    case "burn_jump":
-      return `Your team used ${fmtCredits(e.credits)} credits ${when}, ${e.ratio}x a normal day.`;
+    case "burn_jump": {
+      // Against a near-zero usual, a ratio means nothing ("993.8x"): floor the usual at 1 credit, and past 20x say the numbers.
+      const usual = Math.max(NORMAL_DAY_FLOOR, e.trailing_median);
+      if (e.credits > 20 * usual) {
+        return `Your team used ${fmtCredits(e.credits)} credits ${when}; most days use ${e.trailing_median < NORMAL_DAY_FLOOR ? `under ${NORMAL_DAY_FLOOR}` : `about ${fmtCredits(e.trailing_median)}`}.`;
+      }
+      return `Your team used ${fmtCredits(e.credits)} credits ${when}, ${(e.credits / usual).toFixed(1)}x a normal day.`;
+    }
     case "ai_jump":
       return `AI usage cost ${fmtCredits(e.ai_credits)} credits ${when}, ${e.ratio}x the usual.`;
   }

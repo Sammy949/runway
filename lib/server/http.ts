@@ -8,7 +8,7 @@ export const err = (status: number, message: string, extra: Record<string, unkno
 
 /** Mark the team queued and hand off to the background snapshot function on the same deploy. */
 export async function queueSnapshot(sql: Sql, teamId: number, origin: string): Promise<void> {
-  await sql`UPDATE teams SET snapshot_status = 'queued', snapshot_error = NULL WHERE id = ${teamId}`;
+  await sql`UPDATE teams SET snapshot_status = 'queued', snapshot_started_at = now(), snapshot_error = NULL WHERE id = ${teamId}`;
   const res = await fetch(origin + SNAPSHOT_PATH, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-runway-sig": await internalSignature(teamId) },

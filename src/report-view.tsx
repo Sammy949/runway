@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CheckedAction, PlanResult } from "../lib/domain/plan.ts";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Area, Line, ReferenceArea, ReferenceLine, ReferenceDot, XAxis, YAxis } from "recharts";
-import type { Report } from "../lib/report/build.ts";
+import { NORMAL_DAY_FLOOR, type Report } from "../lib/report/build.ts";
 import type { Meter } from "../lib/domain/credits.ts";
 import { toast } from "sonner";
 import { Check, Copy, ExternalLink, Info, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
@@ -61,8 +61,20 @@ function MeterSplit({ report, legend = true }: { report: Report; legend?: boolea
           ))}
         </ul>
       )}
+      {legend && report.notInMeters >= 0.05 && (
+        <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">
+          Plus {credits(report.notInMeters)} used {sinceMeters(report)}, already in the balance. Netlify splits it by meter the next day.
+        </p>
+      )}
     </div>
   );
+}
+
+/** "today", or "since Fri 11 Dec" when Netlify's per-meter history is more than a day behind. */
+function sinceMeters(r: Report): string {
+  if (!r.metersThrough) return "so far";
+  const next = new Date(Date.parse(`${r.metersThrough}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
+  return next === r.asOf.slice(0, 10) ? "today" : `since ${fmtDate(next)}`;
 }
 
 /** Ranked horizontal bars, top project emphasised, the rest in grey. */
@@ -82,7 +94,7 @@ function ProjectBars({ report, limit = 5 }: { report: Report; limit?: number }) 
           <div className="col-span-2 h-2 rounded-full bg-muted">
             <div className={i === 0 ? "h-2 rounded-full bg-primary" : "h-2 rounded-full bg-foreground/25"} style={{ width: `${Math.max(2, (p.credits / max) * 100)}%` }} />
           </div>
-          <span className="col-span-2 -mt-0.5 text-xs text-muted-foreground">{p.deploys} production deploy{p.deploys === 1 ? "" : "s"} · {bytes(p.bandwidthBytes)} served</span>
+          <span className="col-span-2 -mt-0.5 text-xs text-muted-foreground">{p.deploys} production deploy{p.deploys === 1 ? "" : "s"}{p.deploysNotItemised > 0 && <> ({p.deploysNotItemised} {sinceMeters(report)})</>} · {bytes(p.bandwidthBytes)} served</span>
         </li>
       ))}
     </ul>
@@ -322,9 +334,10 @@ export function Planner({ report, interactive = true }: { report: Report; intera
   const current = "burnPerDay" in f ? f.burnPerDay : 0;
   const safe = left / daysToReset;
   const usual = report.anomalies.find((a) => a.kind === "burn_jump")?.evidence.trailing_median;
+  // A "normal day" under the floor isn't a pace anyone can plan around.
   const presets = [
     { label: "This pace", value: current, note: "weighted to recent days" },
-    ...(typeof usual === "number" && f.kind === "runs_out" ? [{ label: "A normal day", value: usual, note: "your usual before yesterday" }] : []),
+    ...(typeof usual === "number" && usual >= NORMAL_DAY_FLOOR && f.kind === "runs_out" ? [{ label: "A normal day", value: usual, note: "your usual before yesterday" }] : []),
     ...("meanPerDay" in f ? [{ label: "Period average", value: f.meanPerDay, note: "plain mean" }] : []),
     { label: "Reset-safe", value: safe, note: `lasts to ${fmtDate(report.period.end)}` },
   ];
@@ -363,7 +376,7 @@ export function Planner({ report, interactive = true }: { report: Report; intera
           <div className="sm:w-56 sm:text-right" aria-live="polite">
             <p className="text-sm text-muted-foreground">{ok ? "Credits last" : "Sites pause"}</p>
             <p className={`mt-1 text-3xl font-semibold tracking-tight ${ok ? "text-primary" : "text-destructive"}`}>{ok ? "to the reset" : fmtDate(new Date(now + lasts * DAY).toISOString())}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{ok ? (left - pace * daysToReset < 1 ? "with almost nothing to spare" : `${credits(left - pace * daysToReset)} spare on ${fmtDate(report.period.end)}`) : `paused ${Math.round(daysToReset - lasts)} days before the reset`}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{ok ? (left - pace * daysToReset < 1 ? "with almost nothing to spare" : `${credits(left - pace * daysToReset)} spare on ${fmtDate(report.period.end)}`) : `sites stay paused for the last ${Math.round(daysToReset - lasts)} days of the period`}</p>
           </div>
         </div>
         <div className="bg-muted/30 px-2 pt-4 pb-2 sm:px-4">
@@ -395,7 +408,9 @@ const modelName = (m: string | null) => MODEL_NAMES[m ?? ""] ?? m ?? "AI";
 /** The visible half of "the model proposes, Runway decides": who wrote the note, and what Runway checked. */
 function NoteCheck({ summary, preview }: { summary: NonNullable<Report["summary"]>; preview?: boolean }) {
   const ai = summary.source === "ai";
-  const label = ai ? <>Written by {modelName(summary.model)}, checked against your data</> : <>Written by Runway</>;
+  const label = ai
+    ? <>{summary.opening ? "Written by Runway and " : "Written by "}{modelName(summary.model)}, checked against your data</>
+    : <>Written by Runway</>;
   const icon = ai ? <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" /> : <Info className="size-3.5" aria-hidden="true" />;
   if (preview) return <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</p>;
   const checks = summary.checks ?? [];
@@ -411,10 +426,17 @@ function NoteCheck({ summary, preview }: { summary: NonNullable<Report["summary"
           <DialogTitle>{ai ? "How this note was checked" : "Why Runway wrote this note"}</DialogTitle>
           <DialogDescription className="text-pretty">
             {ai
-              ? <>Runway works out the facts from your Netlify data. {modelName(summary.model)} writes the note from those facts through Netlify AI Gateway. Runway shows it only if every number matches.</>
+              ? <>Runway works out the facts from your Netlify data. {modelName(summary.model)} writes {summary.opening ? "the rest of the note" : "the note"} from those facts through Netlify AI Gateway. Runway shows it only if every number matches.</>
               : summary.reason ?? "Runway wrote this note from its own numbers."}
           </DialogDescription>
         </DialogHeader>
+        {ai && summary.opening && (
+          <div className="space-y-1 text-sm">
+            <p className="text-xs text-muted-foreground">First sentence: written by Runway</p>
+            <p className="text-pretty">{summary.opening}</p>
+          </div>
+        )}
+        {ai && summary.opening && <p className="text-xs text-muted-foreground">The rest: written by {modelName(summary.model)}, checked</p>}
         {ai && (checks.length > 0 ? (
           <table className="w-full text-sm">
             <caption className="sr-only">Numbers in the note and the facts they match</caption>
@@ -437,7 +459,12 @@ function NoteCheck({ summary, preview }: { summary: NonNullable<Report["summary"
   );
 }
 
-const planName = (p: string | null) => (p ? p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ") : null);
+// Netlify's type_slug: "credit-free" is the Free plan on credit-based pricing, "credit-pro" the Pro plan, and so on.
+const planName = (p: string | null) => {
+  if (!p) return null;
+  const name = p.replace(/^credit[-_]/, "").replace(/[-_]/g, " ");
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} plan`;
+};
 
 function StatusPill({ report }: { report: Report }) {
   const f = report.forecast;
@@ -551,6 +578,7 @@ export function ReportView({ report }: { report: Report }) {
               <CardHeader><CardTitle>Which projects</CardTitle><CardDescription>Production deploys and bandwidth, the costs Netlify splits by project</CardDescription></CardHeader>
               <CardContent>
                 <ProjectBars report={report} limit={6} />
+                {report.projects.some((p) => p.deploysNotItemised > 0) && <p className="mt-5 text-sm text-muted-foreground">Deploys {sinceMeters(report)} are counted here and in the balance. Netlify adds them to the meter breakdown above the next day.</p>}
                 {report.unattributed.credits >= 0.5 && <p className="mt-5 border-t pt-4 text-sm text-muted-foreground">{credits(report.unattributed.credits)} more credits are team-wide (requests, compute, AI). Netlify doesn't split those by project.</p>}
               </CardContent>
             </Card>

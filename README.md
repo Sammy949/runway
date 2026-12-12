@@ -14,7 +14,7 @@ turns it into a short report.
   whose side project was hit by bots overnight. Press **Make a plan to reach the reset**.
 - **Your own team:** **Continue with Netlify** at [/connect](https://runway-for-netlify.netlify.app/connect), or paste a
   personal access token. Disconnecting deletes everything Runway stored.
-- **Tests:** 97, `bun test`
+- **Tests:** 115, `bun test`
 - Jump to: [Submission checklist](#submission-checklist), [How Netlify Database is used](#how-netlify-database-is-used),
   [The model proposes, Runway decides](#the-model-proposes-runway-decides), [Claims to code](#claims-to-code),
   [Honest limits](#honest-limits)
@@ -81,9 +81,14 @@ Deleting a team cascades through every table. Disconnect in the app runs exactly
 Two features use Claude Haiku 5.5 through Netlify AI Gateway. In both, the model gets a small JSON object of facts
 Runway already worked out, never raw data, and nothing it writes reaches the page unchecked.
 
-- **The morning note.** Every number and date in the note must appear in the facts. If one doesn't, Runway shows its
-  own sentence instead and says why. Click "Written by Claude Haiku 5.5, checked against your data" under the note to
-  see each number next to the fact it matched.
+- **The morning note.** Runway writes the first sentence itself, from the forecast: when credits run out and how long
+  sites stay paused. Code then picks one lead finding (a project with an overnight spike, otherwise the biggest project)
+  and the model gets only that finding and the unit costs, no team totals and no other projects. It writes the rest in
+  at most 30 words. Every number in its part must appear in those facts, and names like "Dana42's team" are removed
+  before numbers are read, so a digit in a name can't pass as a fact. A reply that is too long gets one retry with its
+  word count; a wrong number goes straight to Runway's own sentence, and the page says why. Click "Written by Runway
+  and Claude Haiku 5.5, checked against your data" under the note to see which part each wrote and each number next
+  to the fact it matched.
 - **The rescue plan.** The model picks steps from a closed list (cut a project's bandwidth or requests by a
   percentage, deploy a project at most N times a week, cut a team-wide meter). Runway rejects unknown projects, cuts
   outside 5 to 90%, targets that aren't cuts, and reasons that quote numbers it never gave. It then works out what
@@ -93,9 +98,15 @@ Runway already worked out, never raw data, and nothing it writes reaches the pag
 
 ![The "How this note was checked" dialog: each number and date in the morning note (Sat 19 Dec, Sun 27 Dec, 168, 30, 250,000, 1,992) next to the fact it matched](docs/assets/note-check.png)
 
-During development, with the real model on the sample team, the first prompt produced one plan that was rejected for
-writing "about 2,000" requests (the data says 1,992). The current prompt passed 5 of 5 runs, and each plan reached the
-reset.
+During development, with the real model on the sample team, the first plan prompt produced one plan that was rejected
+for writing "about 2,000" requests (the data says 1,992). The current plan prompt passed 5 of 5 runs, and each plan
+reached the reset.
+
+The first version of the note prompt, which asked the model for the whole note in 45 words, failed 0 of 5 runs on
+length, and every run opened with the team's name. One also paired two real numbers into a false claim ("30% of the
+team's 169 credits"; 169 was the team-wide remainder, not the total). Runway now writes the date sentence itself and
+the model writes the rest from one lead finding: 5 of 5 passed, all 5 after one retry (first replies were 31 to 39
+words, retries 27 to 30). No run fell back to Runway's own note.
 
 In my testing, the gateway refused local dev calls on the free plan, so use `RUNWAY_AI_PROVIDER=fixture` locally. It
 uses a deterministic stand-in that goes through the same checks.
@@ -104,7 +115,11 @@ uses a deterministic stand-in that goes through the same checks.
 
 | Claim | Where | Test |
 | --- | --- | --- |
-| Every number in the note is in the facts, or the note isn't shown | [`lib/ai/validate.ts`](lib/ai/validate.ts), [`lib/ai/summary.ts`](lib/ai/summary.ts) | `validator` tests in [`lib/ai/ai.test.ts`](lib/ai/ai.test.ts) |
+| Every number in the model's part of the note is in the facts it was given, or Runway's own note is shown | [`lib/ai/validate.ts`](lib/ai/validate.ts), [`lib/ai/summary.ts`](lib/ai/summary.ts) | `validator` and `summarize` tests in [`lib/ai/ai.test.ts`](lib/ai/ai.test.ts) |
+| Runway, not the model, writes the date sentence and picks the lead finding | [`lib/ai/note.ts`](lib/ai/note.ts) | `lead finding and opening` in `ai.test.ts` |
+| The validator and the check dialog read numbers the same way, with names removed first | [`lib/ai/numbers.ts`](lib/ai/numbers.ts), used by `validate.ts` and `checks.ts` | `names with digits` in `ai.test.ts` |
+| Too long gets one retry; a wrong number gets none | `summarize` in `lib/ai/summary.ts` | `too long: one retry...`, `a wrong number goes straight to Runway's note` |
+| The report waits for the first full read | [`lib/server/read-state.ts`](lib/server/read-state.ts) | [`lib/server/read-state.test.ts`](lib/server/read-state.test.ts) |
 | The check shown on the page lists each number and its fact | [`lib/ai/checks.ts`](lib/ai/checks.ts) | `checks shown on the page` in `ai.test.ts` |
 | A plan's parts add up to the forecast's burn rate | `planBasis` in [`lib/domain/plan.ts`](lib/domain/plan.ts) | `parts add up to the forecast's burn rate` in [`lib/domain/plan.test.ts`](lib/domain/plan.test.ts) |
 | Runway, not the model, prices each step | `simulate` in `lib/domain/plan.ts` | `prices each action...`, `deploy cut saves 15 credits per deploy avoided` |
@@ -124,7 +139,7 @@ You need [Bun](https://bun.sh).
 git clone https://github.com/Sammy949/runway
 cd runway
 bun install
-bun test             # expect: 97 pass
+bun test             # expect: 115 pass
 bun run typecheck
 ```
 

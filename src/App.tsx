@@ -15,9 +15,10 @@ import { Planner, ReportHeader, ReportView } from "./report-view.tsx";
 import { ConnectPage } from "./connect.tsx";
 import { Method, TeamActions } from "./report.tsx";
 import { AlertsProvider } from "./alerts.tsx";
+import { DisconnectedPage, type DisconnectedState } from "./disconnected.tsx";
 
-export function navigate(path: string) {
-  history.pushState(null, "", path);
+export function navigate(path: string, state: unknown = null) {
+  history.pushState(state, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 export function onLink(e: MouseEvent<HTMLAnchorElement>) {
@@ -42,7 +43,7 @@ export default function App() {
   }, [path]);
   return (
     <TooltipProvider delayDuration={150}>
-      {path === "/connect" ? <ConnectPage /> : path === "/sample" ? <ReportPage sample /> : path === "/report" ? <ReportPage sample={false} /> : <Landing />}
+      {path === "/connect" ? <ConnectPage /> : path === "/sample" ? <ReportPage sample /> : path === "/report" ? <ReportPage sample={false} /> : path === "/disconnected" ? <DisconnectedPage /> : <Landing />}
       <Toaster position="bottom-center" />
     </TooltipProvider>
   );
@@ -102,7 +103,7 @@ export function Footer() {
 
 const HOW = [
   { title: "Kept in Netlify Database", body: "Every morning Runway saves your team's usage. Netlify keeps per-project requests for 24 hours. Runway keeps them, so a spike has something to compare against." },
-  { title: "Written by Claude", body: "Runway works out the facts first. Claude writes the morning note from those facts through Netlify AI Gateway." },
+  { title: "Written by Claude", body: "Runway works out the facts and writes the first sentence. Claude writes the rest of the morning note from one finding, through Netlify AI Gateway." },
   { title: "Checked before you see it", body: "Every number in the note has to match Runway's facts. If one doesn't, Runway shows its own sentence instead." },
 ];
 
@@ -235,31 +236,33 @@ export function Connect({ bare = false }: { bare?: boolean } = {}) {
 
 /* ---------------- Report ---------------- */
 
-type Me = { connected: boolean; team?: { snapshot_status: string; snapshot_error: string | null } };
+type Me = { connected: boolean; read?: "ready" | "reading" | "failed"; team?: { snapshot_status: string; snapshot_error: string | null } };
 const me = (): Promise<Me> => fetch("/api/me").then((r) => r.json()).catch(() => ({ connected: true }));
 
-function waitForSnapshot(): Promise<Me> {
+function waitFor(done: (m: Me) => boolean): Promise<Me> {
   return new Promise((resolve) => {
     const t = setInterval(async () => {
       const m = await me();
-      if (!m.connected || m.team?.snapshot_status === "ok" || m.team?.snapshot_status === "error") {
+      if (!m.connected || done(m)) {
         clearInterval(t);
         resolve(m);
       }
     }, 3000);
   });
 }
+const snapshotDone = (m: Me) => m.team?.snapshot_status === "ok" || m.team?.snapshot_status === "error";
 
 function ReportPage({ sample }: { sample: boolean }) {
   const [report, setReport] = useState<Report | null>(null);
-  const [state, setState] = useState<"loading" | "pending" | "error" | "ready" | "signedout">("loading");
+  const [state, setState] = useState<"loading" | "pending" | "failed" | "error" | "ready" | "signedout">("loading");
   const [msg, setMsg] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch(sample ? "/api/report?sample=1" : "/api/report");
       if (r.status === 401) return setState("signedout");
-      if (r.status === 202) return setState("pending");
+      if (r.status === 202) return setState((await r.json().catch(() => ({}))).failed ? "failed" : "pending");
       if (!r.ok) throw new Error();
       setReport(await r.json());
       setState("ready");
@@ -276,13 +279,12 @@ function ReportPage({ sample }: { sample: boolean }) {
   useEffect(() => {
     if (state !== "pending") return;
     let live = true;
-    waitForSnapshot().then((m) => {
+    // Wait for the first full read, not the first saved number: the balance lands before the projects do.
+    waitFor((m) => m.read === "ready" || m.read === "failed").then((m) => {
       if (!live) return;
       if (!m.connected) setState("signedout");
-      else if (m.team?.snapshot_status === "error") {
-        setMsg(m.team.snapshot_error);
-        setState("error");
-      } else load();
+      else if (m.read === "failed") setState("failed");
+      else load();
     });
     return () => {
       live = false;
@@ -296,17 +298,29 @@ function ReportPage({ sample }: { sample: boolean }) {
       toast(body.error ?? "Refresh failed.");
       return;
     }
-    const m = await waitForSnapshot();
+    if (body.status === "recent") {
+      toast(body.message ?? "Refreshed a few minutes ago.");
+      return;
+    }
+    const m = await waitFor(snapshotDone);
     if (m.team?.snapshot_status === "ok") {
       await load();
       toast("Updated with fresh numbers from Netlify.");
     } else toast(m.team?.snapshot_error ?? "Refresh failed.");
   }
+  async function retry() {
+    // Queue first, then wait: polling before the retry lands would still see the failed read.
+    setRetrying(true);
+    const r = await fetch("/api/refresh", { method: "POST" }).catch(() => null);
+    setRetrying(false);
+    if (r?.ok) setState("pending");
+    else toast("Couldn't reach Runway. Try again in a minute.");
+  }
   async function disconnect() {
     const r = await fetch("/api/disconnect", { method: "POST" }).catch(() => null);
     if (r?.ok) {
-      toast("Disconnected. Runway deleted this team's data.");
-      navigate("/");
+      const state: DisconnectedState = report ? { team: report.team.name, requestDays: report.requests.days } : null;
+      navigate("/disconnected", state);
     } else toast("Couldn't disconnect. Try again.");
   }
 
@@ -322,10 +336,11 @@ function ReportPage({ sample }: { sample: boolean }) {
           ) : (
             <Card className="w-full max-w-md text-center">
               <CardHeader>
-                <CardTitle>{state === "pending" ? "Reading your usage" : state === "signedout" ? "No team connected" : "The report didn't load"}</CardTitle>
+                <CardTitle>{state === "pending" ? "Reading your usage" : state === "signedout" ? "No team connected" : state === "failed" ? "Couldn't finish reading your usage" : "The report didn't load"}</CardTitle>
                 <CardDescription>
                   {state === "pending" ? "Runway is pulling the last 90 days from Netlify. This takes under a minute the first time."
                     : state === "signedout" ? "Connect a Netlify team to see its report, or look at the sample first."
+                    : state === "failed" ? "Runway stopped partway through reading your team from Netlify. Nothing was lost. Retrying usually works."
                     : msg ?? "Something went wrong reading the report."}
                 </CardDescription>
               </CardHeader>
@@ -337,6 +352,7 @@ function ReportPage({ sample }: { sample: boolean }) {
                     <Button asChild variant="ghost"><a href="/sample" onClick={onLink}>See the sample</a></Button>
                   </>
                 )}
+                {state === "failed" && <Button onClick={retry} disabled={retrying}>{retrying && <Loader2 className="animate-spin" />}Retry</Button>}
                 {state === "error" && <Button onClick={() => { setMsg(null); setState("loading"); load(); }}>Try again</Button>}
               </CardContent>
             </Card>
