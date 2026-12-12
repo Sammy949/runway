@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import { db } from "../../lib/server/db.ts";
 import { queueSnapshot } from "../../lib/server/http.ts";
 
-// 05:00 UTC = 06:00 in Lagos: the report is fresh before the working day.
+// 05:00 UTC: the report is fresh before the working day in Europe and Africa.
 export default async () => {
   const sql = db();
   const origin = process.env.URL; // scheduled functions only run on the published production deploy
