@@ -10,13 +10,13 @@ const DAY = 86_400_000;
 const utc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 const PROJECTS = [
-  { id: "p1", name: "Marketing Site", url: "https://acme-studio.example", deploysEvery: 3, gibPerDay: 0.8, requests: 30_000 },
-  { id: "p2", name: "Client Docs", url: "https://docs.acme-studio.example", deploysEvery: 4, gibPerDay: 0.3, requests: 9_000 },
-  { id: "p3", name: "Side Project", url: "https://side.acme-studio.example", deploysEvery: 9, gibPerDay: 0.06, requests: 3_000 },
+  { id: "p1", name: "Marketing Site", url: "https://acme-studio.example", deploysEvery: 5, gibPerDay: 0.4, requests: 20_000 },
+  { id: "p2", name: "Client Docs", url: "https://docs.acme-studio.example", deploysEvery: 6, gibPerDay: 0.2, requests: 6_000 },
+  { id: "p3", name: "Side Project", url: "https://side.acme-studio.example", deploysEvery: 10, gibPerDay: 0.05, requests: 2_000 },
 ];
 const PLAN_CREDITS = 1000; // Personal plan
 const PERIOD_DAYS_ELAPSED = 15;
-const COMPUTE_PER_DAY = 1.4;
+const COMPUTE_PER_DAY = 1.0;
 // Overnight bot traffic on Side Project, yesterday (and a smaller start the day before).
 const SPIKE = { project: "p3", gib: [1.6, 3.6], requests: [90_000, 250_000] };
 
@@ -86,5 +86,6 @@ export function demoReport(now = Date.now()): Report {
     projectDaily,
     anomalies,
     lastSnapshotAt: new Date(now - 2 * 3600_000).toISOString(),
+    requestDaily: PROJECTS.flatMap((p) => requestsByProject.get(p.id)!.map((requests, i) => ({ projectId: p.id, date: days[i], requests }))),
   });
 }

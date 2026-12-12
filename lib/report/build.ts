@@ -4,6 +4,7 @@
 import { CREDITS, bandwidthCredits, type Meter } from "../domain/credits.ts";
 import { forecast, type Forecast } from "../domain/forecast.ts";
 import type { Anomaly } from "../domain/anomalies.ts";
+import { planBasis, type PlanBasis } from "../domain/plan.ts";
 import { flaggedSiteIds, limitStatus, supportMessage, type LimitFlags, type LimitStatus } from "../domain/limits.ts";
 
 export type ReportInput = {
@@ -18,6 +19,8 @@ export type ReportInput = {
   anomalies: Anomaly[];
   lastSnapshotAt: string | null;
   limitFlags?: LimitFlags | null; // Netlify's over-limit flags at the last snapshot
+  /** Requests per project per UTC day, summed from Runway's hourly snapshots (Netlify keeps 24h). */
+  requestDaily?: { projectId: string; date: string; requests: number }[];
 };
 
 export type ProjectRow = {
@@ -42,8 +45,18 @@ export type Report = {
   unitCosts: typeof CREDITS;
   /** Netlify's over-limit flags against the real balance; `message` is a ready support ticket when stuck. */
   limits: LimitStatus & { flaggedSites: string[]; message: string | null; deploysLeft: number };
+  /** What a rescue plan can cut, per day, at the forecast's weighting. Null when nothing is burning. */
+  planBasis: PlanBasis | null;
+  /** Request history Runway has stored: completed days kept, and the last 14 days per project. */
+  requests: { days: number; since: string | null; dates: string[]; rows: { id: string; name: string; daily: number[]; latest: number }[] };
   /** Morning note. Filled by the server after buildReport (stored AI text, or the template). */
-  summary: { text: string; source: "ai" | "template"; model: string | null } | null;
+  summary: {
+    text: string; source: "ai" | "template"; model: string | null;
+    /** Each number in the note and the fact it matched (AI notes). */
+    checks?: { value: string; fact: string; ok: boolean }[];
+    /** Why Runway's own sentence is shown (template notes), in plain words. */
+    reason?: string;
+  } | null;
 };
 
 const DAY = 86_400_000;
@@ -116,6 +129,8 @@ export function buildReport(input: ReportInput): Report {
     unattributed: { credits: unattributedCredits, byMeter: rest, notItemised: Math.max(0, unattributedCredits - Object.values(rest).reduce((a, b) => a + (b ?? 0), 0)) },
     anomalies,
     limits: limitsFor(input),
+    requests: requestHistory(input),
+    planBasis: basisFor(input, f, completed.map((d) => d.date)),
     unitCosts: CREDITS,
     summary: null,
   };
@@ -157,6 +172,47 @@ export function describe(a: Anomaly, project: string | null, when = "yesterday")
     case "ai_jump":
       return `AI usage cost ${fmtCredits(e.ai_credits)} credits ${when}, ${e.ratio}x the usual.`;
   }
+}
+
+function basisFor(input: ReportInput, f: Forecast, dates: string[]): PlanBasis | null {
+  if (!("burnPerDay" in f) || f.burnPerDay <= 0) return null;
+  const days = dates.slice(-7);
+  const byKey = new Map(input.projectDaily.map((d) => [`${d.projectId}|${d.date}`, d]));
+  const team = new Map(input.teamDaily.map((d) => [d.date, d]));
+  const reqs = new Map<string, number>();
+  for (const d of input.requestDaily ?? []) reqs.set(`${d.projectId}|${d.date}`, (reqs.get(`${d.projectId}|${d.date}`) ?? 0) + d.requests);
+  const meter = (m: Meter) => days.map((date) => ({ date, value: team.get(date)?.byMeter[m] ?? 0 }));
+  return planBasis({
+    creditsLeft: input.balance.available,
+    daysToReset: Math.max(0, (Date.parse(input.period.end) - input.now) / DAY),
+    burnPerDay: f.burnPerDay,
+    projects: input.projects.map((p) => ({
+      name: p.name,
+      deploys: days.map((date) => ({ date, value: byKey.get(`${p.id}|${date}`)?.deploys ?? 0 })),
+      bandwidthGB: days.map((date) => ({ date, value: (byKey.get(`${p.id}|${date}`)?.bandwidthBytes ?? 0) / 2 ** 30 })),
+      requests: days.map((date) => ({ date, value: reqs.get(`${p.id}|${date}`) ?? 0 })),
+    })).filter((p) => [p.deploys, p.bandwidthGB, p.requests].some((s) => s.some((d) => d.value > 0))),
+    meters: { requests: meter("requests"), compute: meter("compute"), ai: meter("ai") },
+  });
+}
+
+function requestHistory(input: ReportInput): Report["requests"] {
+  const today = new Date(input.now).toISOString().slice(0, 10);
+  const done = (input.requestDaily ?? []).filter((d) => d.date < today);
+  const kept = [...new Set(done.map((d) => d.date))].sort();
+  // Last 14 completed days, but never before the first stored day: no data is not zero requests.
+  const dates = Array.from({ length: 14 }, (_, i) => new Date(Date.parse(`${today}T00:00:00Z`) - (14 - i) * DAY).toISOString().slice(0, 10))
+    .filter((d) => kept.length > 0 && d >= kept[0]);
+  const by = new Map<string, number>();
+  for (const d of done) by.set(`${d.projectId}|${d.date}`, (by.get(`${d.projectId}|${d.date}`) ?? 0) + d.requests);
+  const rows = input.projects
+    .map((p) => {
+      const daily = dates.map((date) => by.get(`${p.id}|${date}`) ?? 0);
+      return { id: p.id, name: p.name, daily, latest: daily.at(-1) ?? 0 };
+    })
+    .filter((r) => r.daily.some((v) => v > 0))
+    .sort((a, b) => b.latest - a.latest || b.daily.reduce((x, y) => x + y, 0) - a.daily.reduce((x, y) => x + y, 0));
+  return { days: kept.length, since: kept[0] ?? null, dates, rows };
 }
 
 function limitsFor(input: ReportInput): Report["limits"] {

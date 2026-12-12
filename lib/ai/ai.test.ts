@@ -15,7 +15,7 @@ const fake = (text: string | Error): Llm => ({ provider: "test", model: "test-mo
 describe("findings", () => {
   test("sample team: runs out, with top project and overnight findings", () => {
     expect(f.status).toBe("runs_out");
-    expect(f.days_left).toBe("2.5");
+    expect(f.days_left).toBe("6.8");
     expect(f.top_project?.name).toBe("Marketing Site");
     expect(f.overnight.length).toBe(3);
   });
@@ -30,9 +30,9 @@ describe("validator", () => {
     expect(check(t, f)).toEqual({ ok: true });
   });
   test("rejects a rounded or invented number", () => {
-    const v = check("Sites pause in about 3 days.", f);
+    const v = check("Sites pause in about 41 days.", f);
     expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toContain("3");
+    if (!v.ok) expect(v.reason).toContain("41");
   });
   test("rejects long text", () => {
     expect(check(Array(80).fill("word").join(" "), f).ok).toBe(false);
@@ -128,5 +128,28 @@ describe("provider config", () => {
     const llm = llmFromEnv({ NETLIFY_AI_GATEWAY_URL: "https://gw", NETLIFY_AI_GATEWAY_KEY: "secret-key" }, fetchMock)!;
     await expect(llm.complete("s", "u")).rejects.toThrow("AI 403: free_direct_disabled");
     await expect(llm.complete("s", "u")).rejects.not.toThrow("secret-key");
+  });
+});
+
+describe("checks shown on the page", () => {
+  const { checksFor, fallbackReason } = require("./checks.ts") as typeof import("./checks.ts");
+  test("each number in the note is paired with the fact it came from, once", () => {
+    const t = `Sites pause in ${f.days_left} days. ${f.top_project!.name} used ${f.top_project!.credits} credits, ${f.days_left} again.`;
+    const c = checksFor(t, f);
+    expect(c.map((x) => x.value)).toEqual([f.days_left!, f.top_project!.credits]);
+    expect(c[0]).toEqual({ value: f.days_left!, fact: "Days left", ok: true });
+    expect(c[1].fact).toBe("Marketing Site, credits");
+  });
+  test("dates are checked whole", () => {
+    const c = checksFor(`Sites pause around ${f.pause_date}.`, f);
+    expect(c).toEqual([{ value: f.pause_date!, fact: "Pause date", ok: true }]);
+  });
+  test("a number not in the facts is marked, not hidden", () => {
+    expect(checksFor("It used 12345 credits.", f)).toEqual([{ value: "12345", fact: "Not in Runway's facts", ok: false }]);
+  });
+  test("fallback reasons are plain and name the bad number", () => {
+    expect(fallbackReason("rejected: numbers not in the input: 12.5")).toContain("(12.5)");
+    expect(fallbackReason("AI 403: free_direct_disabled")).toContain("couldn't be reached");
+    expect(fallbackReason(null)).toBe("Runway wrote this note from its own numbers.");
   });
 });

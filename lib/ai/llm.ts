@@ -10,7 +10,8 @@
 // Note: on Netlify's free plan the gateway refuses calls from local dev (403 free_direct_disabled) but works
 // from deployed functions. Use RUNWAY_AI_PROVIDER=fixture locally to exercise the AI path offline.
 
-export type Llm = { provider: string; model: string; complete(system: string, user: string): Promise<string> };
+export type CompleteOpts = { maxTokens?: number; task?: "summary" | "plan" };
+export type Llm = { provider: string; model: string; complete(system: string, user: string, opts?: CompleteOpts): Promise<string> };
 
 type Env = Record<string, string | undefined>;
 const TIMEOUT_MS = 15_000;
@@ -27,12 +28,12 @@ export function llmFromEnv(env: Env = process.env, fetchImpl: typeof fetch = fet
     const model = env.RUNWAY_AI_MODEL || "claude-haiku-5-5";
     return {
       provider, model,
-      async complete(system, user) {
+      async complete(system, user, opts) {
         const r = await fetchImpl(`${base}/v1/messages`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
           // Newer Claude models think by default and can spend the whole budget before writing; a 60-word note needs no thinking.
-          body: JSON.stringify({ model, max_tokens: 300, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }] }),
+          body: JSON.stringify({ model, max_tokens: opts?.maxTokens ?? 300, thinking: { type: "disabled" }, system, messages: [{ role: "user", content: user }] }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         const body = (await r.json().catch(() => null)) as any;
@@ -45,11 +46,11 @@ export function llmFromEnv(env: Env = process.env, fetchImpl: typeof fetch = fet
     const model = env.RUNWAY_AI_MODEL || "gpt-6-luna";
     return {
       provider, model,
-      async complete(system, user) {
+      async complete(system, user, opts) {
         const r = await fetchImpl(`${base}/v1/chat/completions`, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-          body: JSON.stringify({ model, max_tokens: 200, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+          body: JSON.stringify({ model, max_tokens: opts?.maxTokens ?? 200, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         const body = (await r.json().catch(() => null)) as any;
@@ -65,7 +66,11 @@ export function llmFromEnv(env: Env = process.env, fetchImpl: typeof fetch = fet
 export function fixtureLlm(): Llm {
   return {
     provider: "fixture", model: "fixture",
-    async complete(_system, user) {
+    async complete(_system, user, opts) {
+      if (opts?.task === "plan") {
+        const { fixturePlan } = await import("./plan.ts");
+        return JSON.stringify(fixturePlan(JSON.parse(user)));
+      }
       const { templateSummary } = await import("./template.ts");
       return templateSummary(JSON.parse(user));
     },

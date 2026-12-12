@@ -6,12 +6,18 @@ import { buildFindings } from "../ai/findings.ts";
 import { llmFromEnv, type Llm } from "../ai/llm.ts";
 import { inputHash, summarize, type Summary } from "../ai/summary.ts";
 import { templateSummary } from "../ai/template.ts";
+import { checksFor, fallbackReason } from "../ai/checks.ts";
+import type { Findings } from "../ai/findings.ts";
 import type { Sql } from "./db.ts";
 
-export type ReportSummary = { text: string; source: "ai" | "template"; model: string | null };
+export type ReportSummary = NonNullable<Report["summary"]>;
 
 const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
-const fromRow = (r: any): ReportSummary => ({ text: r.text, source: r.validated && r.model !== "template" ? "ai" : "template", model: r.model === "template" ? null : r.model });
+/** Adds what the page shows about the check: matched numbers for AI notes, the reason for template notes. */
+const explain = (text: string, source: "ai" | "template", model: string | null, reason: string | null, f: Findings): ReportSummary =>
+  source === "ai" ? { text, source, model, checks: checksFor(text, f) } : { text, source, model: null, reason: fallbackReason(reason) };
+const fromRow = (r: any, f: Findings): ReportSummary =>
+  explain(r.text, r.validated && r.model !== "template" ? "ai" : "template", r.model === "template" ? null : r.model, r.reason, f);
 const log = (scope: string, s: Summary) => {
   if (s.source === "template") console.warn(`[summary] ${scope}: template (${s.reason})`);
 };
@@ -26,9 +32,9 @@ export async function refreshTeamSummary(sql: Sql, teamId: number, report: Repor
     const s = await summarize(f, llm);
     log(`team ${teamId}`, s);
     await sql`
-      INSERT INTO summaries (team_id, day, model, input_hash, text, validated)
-      VALUES (${teamId}, ${today()}::date, ${s.model ?? "template"}, ${hash}, ${s.text}, ${s.source === "ai"})
-      ON CONFLICT (team_id, day) DO UPDATE SET model = EXCLUDED.model, input_hash = EXCLUDED.input_hash, text = EXCLUDED.text, validated = EXCLUDED.validated, created_at = now()`;
+      INSERT INTO summaries (team_id, day, model, input_hash, text, validated, reason)
+      VALUES (${teamId}, ${today()}::date, ${s.model ?? "template"}, ${hash}, ${s.text}, ${s.source === "ai"}, ${s.reason ?? null})
+      ON CONFLICT (team_id, day) DO UPDATE SET model = EXCLUDED.model, input_hash = EXCLUDED.input_hash, text = EXCLUDED.text, validated = EXCLUDED.validated, reason = EXCLUDED.reason, created_at = now()`;
   } catch (e) {
     console.error(`[summary] team ${teamId} failed:`, e instanceof Error ? e.message : e);
   }
@@ -36,8 +42,9 @@ export async function refreshTeamSummary(sql: Sql, teamId: number, report: Repor
 
 /** Today's stored note, or the template computed now if there isn't one yet. */
 export async function teamSummary(sql: Sql, teamId: number, report: Report): Promise<ReportSummary> {
-  const [row] = await sql<any>`SELECT model, text, validated FROM summaries WHERE team_id = ${teamId} AND day = ${today()}::date`;
-  return row ? fromRow(row) : { text: templateSummary(buildFindings(report)), source: "template", model: null };
+  const f = buildFindings(report);
+  const [row] = await sql<any>`SELECT model, text, validated, reason FROM summaries WHERE team_id = ${teamId} AND day = ${today()}::date`;
+  return row ? fromRow(row, f) : explain(templateSummary(f), "template", null, "pending", f);
 }
 
 /** Public sample: generate when its facts change (about once a day), otherwise serve the stored note. */
@@ -45,17 +52,17 @@ export async function sampleSummary(sql: Sql, report: Report, llm: Llm | null = 
   const f = buildFindings(report);
   const hash = inputHash(f, llm?.model ?? null);
   try {
-    const [row] = await sql<any>`SELECT model, text, validated, input_hash FROM sample_summaries WHERE day = ${today()}::date`;
-    if (row?.input_hash === hash) return fromRow(row);
+    const [row] = await sql<any>`SELECT model, text, validated, reason, input_hash FROM sample_summaries WHERE day = ${today()}::date`;
+    if (row?.input_hash === hash) return fromRow(row, f);
     const s = await summarize(f, llm);
     log("sample", s);
     await sql`
-      INSERT INTO sample_summaries (day, model, input_hash, text, validated)
-      VALUES (${today()}::date, ${s.model ?? "template"}, ${hash}, ${s.text}, ${s.source === "ai"})
-      ON CONFLICT (day) DO UPDATE SET model = EXCLUDED.model, input_hash = EXCLUDED.input_hash, text = EXCLUDED.text, validated = EXCLUDED.validated, created_at = now()`;
-    return { text: s.text, source: s.source, model: s.model };
+      INSERT INTO sample_summaries (day, model, input_hash, text, validated, reason)
+      VALUES (${today()}::date, ${s.model ?? "template"}, ${hash}, ${s.text}, ${s.source === "ai"}, ${s.reason ?? null})
+      ON CONFLICT (day) DO UPDATE SET model = EXCLUDED.model, input_hash = EXCLUDED.input_hash, text = EXCLUDED.text, validated = EXCLUDED.validated, reason = EXCLUDED.reason, created_at = now()`;
+    return explain(s.text, s.source, s.model, s.reason ?? null, f);
   } catch (e) {
     console.error("[summary] sample failed:", e instanceof Error ? e.message : e);
-    return { text: templateSummary(f), source: "template", model: null };
+    return explain(templateSummary(f), "template", null, "error", f);
   }
 }

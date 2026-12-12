@@ -1,10 +1,12 @@
 // The report page: A's reading order (sentence, note, sections), B's tiles and grid, C's planner.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { CheckedAction, PlanResult } from "../lib/domain/plan.ts";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Area, Line, ReferenceArea, ReferenceLine, ReferenceDot, XAxis, YAxis } from "recharts";
 import type { Report } from "../lib/report/build.ts";
 import type { Meter } from "../lib/domain/credits.ts";
 import { toast } from "sonner";
-import { Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Info, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -185,9 +187,135 @@ function Section({ title, sub, children }: { title: string; sub: string; childre
   );
 }
 
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+/** Per-project requests, from Runway's own daily copies. Netlify's per-site request data only reaches back 24 hours. */
+function RequestHistory({ report }: { report: Report }) {
+  const r = report.requests;
+  const rows = r.rows.slice(0, 5);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Requests by project</CardTitle>
+        <CardDescription>
+          Netlify keeps 24 hours of this. {r.days > 0 ? `Runway has saved ${r.days} day${r.days === 1 ? "" : "s"} to its database.` : "Runway saves a copy every day."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {rows.length > 0 ? (
+          <>
+            <div className="mb-2 grid grid-cols-[minmax(0,1fr)_6rem_4rem] gap-3 text-xs text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_4rem]">
+              <span>Project</span><span>{r.dates.length > 1 ? `Last ${r.dates.length} days` : "So far"}</span><span className="text-right">{r.dates.length ? short(r.dates.at(-1)!) : ""}</span>
+            </div>
+            <ul className="space-y-2">
+              {rows.map((p) => (
+                <li key={p.id} className="grid grid-cols-[minmax(0,1fr)_6rem_4rem] items-center gap-3 text-sm sm:grid-cols-[minmax(0,1fr)_8rem_4rem]">
+                  <span className="truncate font-medium">{p.name}</span>
+                  {p.daily.length > 1 ? <Sparkline values={p.daily} /> : <span />}
+                  <span className="text-right tabular-nums" title={`${p.latest.toLocaleString("en-US")} requests`}>{compact.format(p.latest)}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">The first full day shows up after tomorrow's check.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 /* ---------------- planner ---------------- */
 
-export function Planner({ report }: { report: Report }) {
+type PlanView = { result: PlanResult; model: string | null };
+
+const METER_WORDS = { requests: "requests", compute: "function compute", ai: "AI usage" } as const;
+
+function actionTitle(a: CheckedAction): string {
+  switch (a.kind) {
+    case "cut_bandwidth": return `Cut ${a.project}'s bandwidth by ${a.pct}%`;
+    case "cut_requests": return `Cut ${a.project}'s requests by ${a.pct}%`;
+    case "cut_meter": return `Cut team ${METER_WORDS[a.meter]} by ${a.pct}%`;
+    case "cut_deploys":
+      if (a.to_per_week === 0) return `Pause production deploys on ${a.project}`;
+      return `Deploy ${a.project} to production ${a.to_per_week === 1 ? "once" : a.to_per_week === 2 ? "twice" : `${a.to_per_week} times`} a week at most`;
+  }
+}
+
+/** The model proposes, Runway's simulator prices each step and says whether it reaches the reset. */
+function RescuePlan({ report, onPace }: { report: Report; onPace: (pace: number) => void }) {
+  const sample = report.team.sample;
+  const q = sample ? "?sample=1" : "";
+  const [plan, setPlan] = useState<PlanView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetch(`/api/plan${q}`).then((r) => (r.ok ? r.json() : null)).then((d) => d?.plan && setPlan(d.plan)).catch(() => {});
+  }, [q]);
+  const ask = async (again = false) => {
+    setBusy(true); setError(null);
+    try {
+      const r = await fetch(`/api/plan${q}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ again }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { setError(d.error ?? "Couldn't make a plan. Try again in a minute."); return; }
+      setPlan(d.plan);
+      if (d.plan?.result.ok) onPace(d.plan.result.newPerDay);
+    } catch {
+      setError("Couldn't reach Runway. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const by = <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />Proposed by {modelName(plan?.model ?? null)}, priced and checked by Runway</span>;
+
+  if (!plan) {
+    return (
+      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button onClick={() => ask()} disabled={busy} className="max-sm:h-11">{busy ? <Loader2 className="animate-spin" /> : <Sparkles />}{busy ? "Making a plan" : "Make a plan to reach the reset"}</Button>
+        <p className="text-sm text-muted-foreground">{error ?? "Claude suggests what to cut. Runway works out what each step saves."}</p>
+      </div>
+    );
+  }
+  const r = plan.result;
+  if (!r.ok) {
+    return (
+      <div className="mt-4 rounded-xl border border-dashed p-5 text-sm">
+        <p className="font-medium">No plan Runway could verify.</p>
+        <p className="mt-1 text-pretty text-muted-foreground">Claude's plan didn't pass the check ({r.reason}). Runway doesn't show steps it can't price.</p>
+        {!sample && <Button variant="outline" onClick={() => ask(true)} disabled={busy} className="mt-3 max-sm:h-11">{busy && <Loader2 className="animate-spin" />}Ask for another plan</Button>}
+        {error && <p className="mt-2 text-destructive">{error}</p>}
+      </div>
+    );
+  }
+  const now = Date.parse(report.asOf);
+  return (
+    <Card className="mt-4 gap-0 py-0">
+      <div className="p-5 sm:p-6">
+        <h3 className="font-semibold text-balance">
+          {r.reachesReset ? <>This plan gets you to the reset.</> : <>This plan moves the pause to <span className="text-destructive">{fmtDate(new Date(now + r.lastsDays * DAY).toISOString())}</span>.</>}
+        </h3>
+        <p className="mt-1 text-sm text-muted-foreground">From {rate(report.planBasis?.burnPerDay ?? 0)} to {rate(r.newPerDay)} credits a day{r.reachesReset ? "" : `. The reset needs ${rate(report.planBasis?.safePerDay ?? 0)}`}.</p>
+        <ol className="mt-5 space-y-4">
+          {r.actions.map((a, i) => (
+            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5">
+              <span className="text-sm font-medium">{actionTitle(a)}</span>
+              <span className="text-sm text-primary tabular-nums">saves {rate(a.saves)} a day</span>
+              <span className="col-span-2 text-sm text-pretty text-muted-foreground">{a.why}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-5 py-3 text-xs text-muted-foreground sm:px-6">
+        {by}
+        <button type="button" onClick={() => onPace(r.newPerDay)} className="min-h-8 font-medium text-primary hover:underline max-sm:min-h-11">Show on the chart</button>
+        {!sample && <button type="button" onClick={() => ask(true)} disabled={busy} className="min-h-8 hover:text-foreground hover:underline disabled:opacity-60 max-sm:min-h-11 sm:ml-auto">{busy ? "Asking" : "Ask for another plan"}</button>}
+        {error && <span className="w-full text-destructive">{error}</span>}
+      </div>
+    </Card>
+  );
+}
+
+export function Planner({ report, interactive = true }: { report: Report; interactive?: boolean }) {
   const f = report.forecast;
   const now = Date.parse(report.asOf), resetMs = Date.parse(report.period.end), left = report.balance.available;
   const daysToReset = (resetMs - now) / DAY;
@@ -243,6 +371,7 @@ export function Planner({ report }: { report: Report }) {
           <p className="px-2 pb-2 text-xs text-muted-foreground"><span className="mr-1.5 inline-block w-5 border-t-2 border-dashed border-primary align-middle" />your chosen pace <span className="mr-1.5 ml-4 inline-block w-5 border-t-2 border-dotted border-foreground/60 align-middle" />the pace that lasts to the reset</p>
         </div>
       </Card>
+      {interactive && current > safe && report.planBasis && <RescuePlan report={report} onPace={setPace} />}
 
     </div>
   );
@@ -260,12 +389,53 @@ export function Highlighted({ text, names }: { text: string; names: string[] }) 
 
 /* ---------------- the report (A's reading order, B's tiles and grid, C's planner) ---------------- */
 
-// No label for the offline fixture (local development only).
-const noteLabel = (s: NonNullable<Report["summary"]>) =>
-  s.model === "fixture" ? null
-  : s.source === "ai" ? `Written by ${MODEL_NAMES[s.model ?? ""] ?? s.model ?? "AI"} through Netlify AI Gateway. Runway checked every number in it against the data.`
-  : "Written from Runway's template.";
-const MODEL_NAMES: Record<string, string> = { "claude-haiku-5-5": "Claude Haiku 5.5", "gpt-6-luna": "GPT-6 Luna" };
+const MODEL_NAMES: Record<string, string> = { "claude-haiku-5-5": "Claude Haiku 5.5", "gpt-6-luna": "GPT-6 Luna", fixture: "Runway's offline test model" };
+const modelName = (m: string | null) => MODEL_NAMES[m ?? ""] ?? m ?? "AI";
+
+/** The visible half of "the model proposes, Runway decides": who wrote the note, and what Runway checked. */
+function NoteCheck({ summary, preview }: { summary: NonNullable<Report["summary"]>; preview?: boolean }) {
+  const ai = summary.source === "ai";
+  const label = ai ? <>Written by {modelName(summary.model)}, checked against your data</> : <>Written by Runway</>;
+  const icon = ai ? <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" /> : <Info className="size-3.5" aria-hidden="true" />;
+  if (preview) return <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</p>;
+  const checks = summary.checks ?? [];
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button type="button" className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline max-sm:min-h-11">
+          {icon}{label}
+        </button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{ai ? "How this note was checked" : "Why Runway wrote this note"}</DialogTitle>
+          <DialogDescription className="text-pretty">
+            {ai
+              ? <>Runway works out the facts from your Netlify data. {modelName(summary.model)} writes the note from those facts through Netlify AI Gateway. Runway shows it only if every number matches.</>
+              : summary.reason ?? "Runway wrote this note from its own numbers."}
+          </DialogDescription>
+        </DialogHeader>
+        {ai && (checks.length > 0 ? (
+          <table className="w-full text-sm">
+            <caption className="sr-only">Numbers in the note and the facts they match</caption>
+            <thead><tr className="text-left text-xs text-muted-foreground"><th className="pb-2 font-normal">In the note</th><th className="pb-2 font-normal">Matches</th></tr></thead>
+            <tbody>
+              {checks.map((c) => (
+                <tr key={c.value} className="border-t">
+                  <td className="py-2 pr-4 font-medium tabular-nums">{c.value}</td>
+                  <td className={`py-2 ${c.ok ? "" : "text-destructive"}`}>
+                    <span className="inline-flex items-center gap-1.5">{c.ok ? <Check className="size-3.5 shrink-0 text-primary" aria-label="Matched" /> : <X className="size-3.5 shrink-0" aria-label="Not matched" />}{c.fact}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="text-sm text-muted-foreground">The note has no numbers to check.</p>)}
+        {ai && <p className="text-xs text-muted-foreground">If a number doesn't match, Runway shows its own sentence instead.</p>}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 const planName = (p: string | null) => (p ? p.charAt(0).toUpperCase() + p.slice(1).replace(/_/g, " ") : null);
 
@@ -341,7 +511,7 @@ export function ReportHeader({ report, preview = false }: { report: Report; prev
         {report.summary ? (
           <>
             <p className="mt-5 text-lg leading-relaxed text-pretty text-muted-foreground"><Highlighted text={report.summary.text} names={report.projects.map((p) => p.name)} /></p>
-            {noteLabel(report.summary) && <p className="mt-2 text-xs text-muted-foreground">{noteLabel(report.summary)}</p>}
+            <NoteCheck summary={report.summary} preview={preview} />
           </>
         ) : <p className="mt-5 text-lg">{report.headline}</p>}
         {!preview && <AlertsLine urgent={runsOut} />}
@@ -384,6 +554,7 @@ export function ReportView({ report }: { report: Report }) {
                 {report.unattributed.credits >= 0.5 && <p className="mt-5 border-t pt-4 text-sm text-muted-foreground">{credits(report.unattributed.credits)} more credits are team-wide (requests, compute, AI). Netlify doesn't split those by project.</p>}
               </CardContent>
             </Card>
+            <div className="grid gap-4">
             <Card>
               <CardHeader><CardTitle>Overnight</CardTitle><CardDescription>The latest day against the week before</CardDescription></CardHeader>
               <CardContent>
@@ -396,6 +567,8 @@ export function ReportView({ report }: { report: Report }) {
                 {report.anomalies.length > 0 && <AlertsOffer className="mt-4 border-t pt-3" label="Get the next jump by email" />}
               </CardContent>
             </Card>
+            <RequestHistory report={report} />
+            </div>
           </div>
         </section>
       </div>

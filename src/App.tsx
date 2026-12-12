@@ -100,6 +100,12 @@ export function Footer() {
   );
 }
 
+const HOW = [
+  { title: "Kept in Netlify Database", body: "Every morning Runway saves your team's usage. Netlify keeps per-project requests for 24 hours. Runway keeps them, so a spike has something to compare against." },
+  { title: "Written by Claude", body: "Runway works out the facts first. Claude writes the morning note from those facts through Netlify AI Gateway." },
+  { title: "Checked before you see it", body: "Every number in the note has to match Runway's facts. If one doesn't, Runway shows its own sentence instead." },
+];
+
 function Landing() {
   const [sample, setSample] = useState<Report | null>(null);
   const connected = useConnected();
@@ -133,13 +139,26 @@ function Landing() {
         <p className="mb-3 text-sm text-muted-foreground">This morning's report for a sample team:</p>
         <div className="relative overflow-hidden rounded-2xl border bg-background">
           <div className="max-h-[1020px] overflow-hidden p-5 sm:max-h-[900px] sm:p-8" inert>
-            {sample ? <><ReportHeader report={sample} preview /><div className="mt-12"><Planner report={sample} /></div></> : <Skeleton className="h-[640px] w-full rounded-xl" />}
+            {sample ? <><ReportHeader report={sample} preview /><div className="mt-12"><Planner report={sample} interactive={false} /></div></> : <Skeleton className="h-[640px] w-full rounded-xl" />}
           </div>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-background" aria-hidden="true" />
           <div className="absolute inset-x-0 bottom-6 flex justify-center">
             <Button asChild size="lg" className="max-sm:h-11"><a href="/sample" onClick={onLink}>See the whole report</a></Button>
           </div>
         </div>
+      </section>
+
+      <section className="mt-24" aria-labelledby="how">
+        <h2 id="how" className="text-xl font-semibold tracking-tight">How it works</h2>
+        <ol className="mt-6 grid gap-8 md:grid-cols-3">
+          {HOW.map((h, i) => (
+            <li key={h.title}>
+              <p className="text-sm font-medium text-muted-foreground tabular-nums">{i + 1}</p>
+              <h3 className="mt-1 font-semibold">{h.title}</h3>
+              <p className="mt-1.5 text-pretty text-muted-foreground">{h.body}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
       {!connected && (

@@ -34,3 +34,16 @@ test("overnight shows only the latest day's findings, named by day when it isn't
   expect(stale.anomalies[0].text).not.toContain("yesterday");
   expect(stale.anomalies[0].text).toMatch(/1\.02 credits on \w{3} \d{1,2} \w{3}/);
 });
+
+test("request history counts stored days, skips today, and never pads days before collection with zeros", () => {
+  const r = buildReport({ ...base, balance: { used: 1, available: 299, total: 300 }, projectDaily: [], requestDaily: [
+    { projectId: "a", date: "2026-12-05", requests: 10 }, { projectId: "a", date: "2026-12-06", requests: 0 },
+    { projectId: "a", date: "2026-12-07", requests: 30 }, { projectId: "a", date: "2026-12-08", requests: 99 },
+  ] });
+  expect(r.requests.days).toBe(3);
+  expect(r.requests.since).toBe("2026-12-05");
+  expect(r.requests.dates).toEqual(["2026-12-05", "2026-12-06", "2026-12-07"]);
+  expect(r.requests.rows).toEqual([{ id: "a", name: "A", daily: [10, 0, 30], latest: 30 }]);
+  const none = buildReport({ ...base, balance: { used: 1, available: 299, total: 300 }, projectDaily: [] });
+  expect(none.requests).toEqual({ days: 0, since: null, dates: [], rows: [] });
+});
