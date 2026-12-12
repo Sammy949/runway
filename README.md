@@ -172,3 +172,7 @@ adapter's comments.
 
 Vite, React 19, TypeScript 7, Tailwind CSS 4, shadcn/ui, Recharts, ReUI's stepper, Lucide icons, Netlify Functions
 (scheduled and background), Netlify Database, Netlify AI Gateway with Claude Haiku 5.5, Resend for email, and Bun.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
