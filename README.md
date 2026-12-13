@@ -10,6 +10,7 @@ spike has nothing to compare against. Runway reads the team's usage every mornin
 turns it into a short report.
 
 - **Live:** https://runway-for-netlify.netlify.app
+- **Demo video (75 s):** https://youtu.be/P6I6J9iYqlY
 - **Start here, no sign-in:** [the sample report](https://runway-for-netlify.netlify.app/sample) for a made-up team
   whose side project was hit by bots overnight. Press **Make a plan to reach the reset**.
 - **Your own team:** **Continue with Netlify** at [/connect](https://runway-for-netlify.netlify.app/connect), or paste a
